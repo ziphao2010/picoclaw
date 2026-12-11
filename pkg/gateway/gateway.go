@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -252,6 +254,9 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 	defer cancel()
 
 	go agentLoop.Run(ctx)
+	// Opt-in: after a restart, nudge the most recently active pico session so an
+	// interrupted task can continue without the user sending a new message.
+	go maybeResumeLastSession(ctx, msgBus, homePath)
 
 	var configReloadChan <-chan *config.Config
 	stopWatch := func() {}
@@ -881,4 +886,100 @@ func createHeartbeatHandler(agentLoop *agent.AgentLoop) func(prompt, channel, ch
 		}
 		return tools.SilentResult(response)
 	}
+}
+
+// resumePrompt is injected once after startup so an interrupted task can
+// continue without the user sending another message.
+const resumePrompt = "系统提示：PicoClaw 进程刚刚重启。请检查当前会话中是否有未完成的任务；如果有，直接继续完成，不要重复已完成的部分；如果没有，只回复 HEARTBEAT_OK，不要执行任何其他操作或解释。"
+
+// resumeSessionMeta is the subset of the on-disk session meta file needed to
+// locate the most recently active pico session.
+type resumeSessionMeta struct {
+	Scope struct {
+		Channel string            `json:"channel"`
+		Values  map[string]string `json:"values"`
+	} `json:"scope"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// maybeResumeLastSession injects a single resume prompt into the most recently
+// active pico session after a gateway restart. It is opt-in via
+// PICOCLAW_RESUME_ON_START=1 so default behavior is unchanged.
+func maybeResumeLastSession(ctx context.Context, msgBus *bus.MessageBus, homePath string) {
+	if os.Getenv("PICOCLAW_RESUME_ON_START") != "1" {
+		return
+	}
+	// Give channels and the agent loop a moment to settle.
+	select {
+	case <-time.After(4 * time.Second):
+	case <-ctx.Done():
+		return
+	}
+
+	dir := filepath.Join(homePath, "workspace", "sessions")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		logger.WarnCF("resume", "resume skipped: sessions dir unavailable", map[string]any{"error": err.Error()})
+		return
+	}
+	var bestID string
+	var bestUpdated time.Time
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".meta.json") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			continue
+		}
+		var meta resumeSessionMeta
+		if err := json.Unmarshal(data, &meta); err != nil {
+			continue
+		}
+		if meta.Scope.Channel != "pico" {
+			continue
+		}
+		chat := meta.Scope.Values["chat"]
+		id := strings.TrimPrefix(chat, "direct:pico:")
+		if id == chat || id == "" {
+			continue
+		}
+		if time.Since(meta.UpdatedAt) > 24*time.Hour {
+			continue
+		}
+		if meta.UpdatedAt.After(bestUpdated) {
+			bestUpdated = meta.UpdatedAt
+			bestID = id
+		}
+	}
+	if bestID == "" {
+		logger.InfoC("resume", "resume skipped: no recent pico session")
+		return
+	}
+
+	msg := bus.InboundMessage{
+		Context: bus.InboundContext{
+			Channel:  "pico",
+			ChatID:   "pico:" + bestID,
+			ChatType: "direct",
+			SenderID: "pico-user",
+			Raw: map[string]string{
+				"platform":   "pico",
+				"session_id": bestID,
+				"origin":     "resume-on-start",
+			},
+		},
+		Sender: bus.SenderInfo{
+			Platform:    "pico",
+			PlatformID:  "pico-user",
+			CanonicalID: "pico:pico-user",
+		},
+		Content: resumePrompt,
+	}
+	msg = bus.NormalizeInboundMessage(msg)
+	if err := msgBus.PublishInbound(ctx, msg); err != nil {
+		logger.ErrorCF("resume", "failed to publish resume prompt", map[string]any{"error": err.Error()})
+		return
+	}
+	logger.InfoCF("resume", "resume prompt injected", map[string]any{"session_id": bestID})
 }
