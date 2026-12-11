@@ -893,23 +893,32 @@ func createHeartbeatHandler(agentLoop *agent.AgentLoop) func(prompt, channel, ch
 const resumePrompt = "系统提示：PicoClaw 进程刚刚重启。请检查当前会话中是否有未完成的任务；如果有，直接继续完成，不要重复已完成的部分；如果没有，只回复 HEARTBEAT_OK，不要执行任何其他操作或解释。"
 
 // resumeSessionMeta is the subset of the on-disk session meta file needed to
-// locate the most recently active pico session.
+// locate the most recently active session per channel.
 type resumeSessionMeta struct {
 	Scope struct {
 		Channel string            `json:"channel"`
+		Account string            `json:"account"`
 		Values  map[string]string `json:"values"`
 	} `json:"scope"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// maybeResumeLastSession injects a single resume prompt into the most recently
-// active pico session after a gateway restart. It is opt-in via
-// PICOCLAW_RESUME_ON_START=1 so default behavior is unchanged.
+// resumeTarget is the most recently active direct session for one channel.
+type resumeTarget struct {
+	channel  string
+	account  string
+	chatID   string
+	senderID string
+	updated  time.Time
+}
+
+// maybeResumeLastSession injects a resume prompt into the most recently active
+// direct session of each enabled channel after a gateway restart. It is opt-in
+// via PICOCLAW_RESUME_ON_START=1 so default behavior is unchanged.
 func maybeResumeLastSession(ctx context.Context, msgBus *bus.MessageBus, homePath string) {
 	if os.Getenv("PICOCLAW_RESUME_ON_START") != "1" {
 		return
 	}
-	// Give channels and the agent loop a moment to settle.
 	select {
 	case <-time.After(4 * time.Second):
 	case <-ctx.Done():
@@ -922,8 +931,8 @@ func maybeResumeLastSession(ctx context.Context, msgBus *bus.MessageBus, homePat
 		logger.WarnCF("resume", "resume skipped: sessions dir unavailable", map[string]any{"error": err.Error()})
 		return
 	}
-	var bestID string
-	var bestUpdated time.Time
+
+	targets := map[string]*resumeTarget{}
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".meta.json") {
 			continue
@@ -936,50 +945,69 @@ func maybeResumeLastSession(ctx context.Context, msgBus *bus.MessageBus, homePat
 		if err := json.Unmarshal(data, &meta); err != nil {
 			continue
 		}
-		if meta.Scope.Channel != "pico" {
-			continue
-		}
+		channel := meta.Scope.Channel
 		chat := meta.Scope.Values["chat"]
-		id := strings.TrimPrefix(chat, "direct:pico:")
-		if id == chat || id == "" {
-			continue
+		if !strings.HasPrefix(chat, "direct:") {
+			continue // only direct conversations are resumed
 		}
 		if time.Since(meta.UpdatedAt) > 24*time.Hour {
 			continue
 		}
-		if meta.UpdatedAt.After(bestUpdated) {
-			bestUpdated = meta.UpdatedAt
-			bestID = id
+		id := strings.TrimPrefix(chat, "direct:")
+		var chatID, senderID string
+		switch channel {
+		case "pico":
+			id = strings.TrimPrefix(id, "pico:")
+			if id == "" {
+				continue
+			}
+			chatID, senderID = "pico:"+id, "pico-user"
+		case "qq":
+			chatID, senderID = id, id
+		default:
+			continue
+		}
+		if cur, ok := targets[channel]; !ok || meta.UpdatedAt.After(cur.updated) {
+			targets[channel] = &resumeTarget{
+				channel: channel, account: meta.Scope.Account,
+				chatID: chatID, senderID: senderID, updated: meta.UpdatedAt,
+			}
 		}
 	}
-	if bestID == "" {
-		logger.InfoC("resume", "resume skipped: no recent pico session")
-		return
-	}
 
-	msg := bus.InboundMessage{
-		Context: bus.InboundContext{
-			Channel:  "pico",
-			ChatID:   "pico:" + bestID,
-			ChatType: "direct",
-			SenderID: "pico-user",
-			Raw: map[string]string{
-				"platform":   "pico",
-				"session_id": bestID,
-				"origin":     "resume-on-start",
-			},
-		},
-		Sender: bus.SenderInfo{
-			Platform:    "pico",
-			PlatformID:  "pico-user",
-			CanonicalID: "pico:pico-user",
-		},
-		Content: resumePrompt,
-	}
-	msg = bus.NormalizeInboundMessage(msg)
-	if err := msgBus.PublishInbound(ctx, msg); err != nil {
-		logger.ErrorCF("resume", "failed to publish resume prompt", map[string]any{"error": err.Error()})
+	if len(targets) == 0 {
+		logger.InfoC("resume", "resume skipped: no recent direct session")
 		return
 	}
-	logger.InfoCF("resume", "resume prompt injected", map[string]any{"session_id": bestID})
+	for _, t := range targets {
+		msg := bus.InboundMessage{
+			Context: bus.InboundContext{
+				Channel:  t.channel,
+				Account:  t.account,
+				ChatID:   t.chatID,
+				ChatType: "direct",
+				SenderID: t.senderID,
+				Raw: map[string]string{
+					"platform": t.channel,
+					"origin":   "resume-on-start",
+				},
+			},
+			Sender: bus.SenderInfo{
+				Platform:    t.channel,
+				PlatformID:  t.senderID,
+				CanonicalID: t.channel + ":" + t.senderID,
+			},
+			Content: resumePrompt,
+		}
+		msg = bus.NormalizeInboundMessage(msg)
+		if err := msgBus.PublishInbound(ctx, msg); err != nil {
+			logger.ErrorCF("resume", "failed to publish resume prompt", map[string]any{
+				"channel": t.channel, "chat_id": t.chatID, "error": err.Error(),
+			})
+			continue
+		}
+		logger.InfoCF("resume", "resume prompt injected", map[string]any{
+			"channel": t.channel, "chat_id": t.chatID,
+		})
+	}
 }

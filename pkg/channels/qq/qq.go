@@ -190,11 +190,18 @@ func (c *QQChannel) Stop(ctx context.Context) error {
 // getChatKind returns the chat type for a given chatID ("group" or "direct").
 // Unknown chatIDs default to "group" and log a warning, since QQ group IDs are
 // more common as outbound-only destinations (e.g. reasoning_channel_id).
-func (c *QQChannel) getChatKind(chatID string) string {
+func (c *QQChannel) getChatKind(chatID string, inbound bus.InboundContext) string {
 	if v, ok := c.chatType.Load(chatID); ok {
 		if k, ok := v.(string); ok {
 			return k
 		}
+	}
+	// Fall back to the chat type carried on the message. Sessions restored
+	// after a restart have no in-memory routing state yet, so an inbound
+	// context of "direct" must not be treated as a group destination.
+	if inbound.ChatType == "direct" || inbound.ChatType == "group" {
+		c.chatType.Store(chatID, inbound.ChatType)
+		return inbound.ChatType
 	}
 	logger.DebugCF("qq", "Unknown chat type for chatID, defaulting to group", map[string]any{
 		"chat_id": chatID,
@@ -207,7 +214,7 @@ func (c *QQChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]string
 		return nil, channels.ErrNotRunning
 	}
 
-	chatKind := c.getChatKind(msg.ChatID)
+	chatKind := c.getChatKind(msg.ChatID, msg.Context)
 
 	// Build message with content.
 	msgToCreate := &dto.MessageToCreate{
@@ -277,7 +284,7 @@ func (c *QQChannel) StartTyping(ctx context.Context, chatID string) (func(), err
 		return func() {}, nil
 	}
 
-	chatKind := c.getChatKind(chatID)
+	chatKind := c.getChatKind(chatID, bus.InboundContext{})
 
 	sendTyping := func(sendCtx context.Context) {
 		typingMsg := &dto.MessageToCreate{
@@ -332,7 +339,7 @@ func (c *QQChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessage)
 		return nil, channels.ErrNotRunning
 	}
 
-	chatKind := c.getChatKind(msg.ChatID)
+	chatKind := c.getChatKind(msg.ChatID, msg.Context)
 
 	var messageIDs []string
 	for _, part := range msg.Parts {
