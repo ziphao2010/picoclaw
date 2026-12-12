@@ -2196,3 +2196,23 @@ func TestSerializeMessages_StripsSystemParts(t *testing.T) {
 		t.Fatal("system_parts should not appear in serialized output")
 	}
 }
+
+func TestProvider_StreamClientSharesDialBoundedTransport(t *testing.T) {
+	p := NewProvider("key", "http://10.172.80.114:8082/v1", "")
+
+	transport, ok := p.httpClient.Transport.(*http.Transport)
+	if !ok || transport == nil {
+		t.Fatalf("http transport = %T, want *http.Transport", p.httpClient.Transport)
+	}
+	if transport.DialContext == nil {
+		t.Fatal("shared transport should carry the bounded dial timeout")
+	}
+
+	streamClient := p.newStreamClient()
+	if streamClient.Timeout != 0 {
+		t.Fatalf("stream client timeout = %v, want 0 (no overall deadline)", streamClient.Timeout)
+	}
+	if streamClient.Transport != p.httpClient.Transport {
+		t.Fatal("stream client should reuse the bounded shared transport")
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 )
@@ -38,8 +39,47 @@ func TestNewHTTPClient_WithProxy(t *testing.T) {
 
 func TestNewHTTPClient_NoProxy(t *testing.T) {
 	client := NewHTTPClient("")
-	if client.Transport != nil {
-		t.Errorf("expected nil transport without proxy, got %T", client.Transport)
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok || transport == nil {
+		t.Fatalf("expected cloned http.Transport without proxy, got %T", client.Transport)
+	}
+	if transport.DialContext == nil {
+		t.Fatal("expected bounded DialContext on transport")
+	}
+	if transport.Proxy == nil {
+		t.Fatal("expected default transport proxy resolution to be preserved")
+	}
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		if transport.ForceAttemptHTTP2 != base.ForceAttemptHTTP2 {
+			t.Fatalf("ForceAttemptHTTP2 = %v, want %v", transport.ForceAttemptHTTP2, base.ForceAttemptHTTP2)
+		}
+		if transport.TLSHandshakeTimeout != base.TLSHandshakeTimeout {
+			t.Fatalf("TLSHandshakeTimeout = %v, want %v", transport.TLSHandshakeTimeout, base.TLSHandshakeTimeout)
+		}
+	}
+}
+
+func TestResolveDialTimeout(t *testing.T) {
+	tests := []struct {
+		name string
+		env  string
+		want time.Duration
+	}{
+		{name: "default", env: "", want: DefaultDialTimeout},
+		{name: "override seconds", env: "5s", want: 5 * time.Second},
+		{name: "override millis", env: "1500ms", want: 1500 * time.Millisecond},
+		{name: "invalid", env: "soon", want: DefaultDialTimeout},
+		{name: "zero", env: "0s", want: DefaultDialTimeout},
+		{name: "negative", env: "-3s", want: DefaultDialTimeout},
+		{name: "whitespace", env: "  ", want: DefaultDialTimeout},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(dialTimeoutEnv, tt.env)
+			if got := resolveDialTimeout(); got != tt.want {
+				t.Fatalf("resolveDialTimeout() = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

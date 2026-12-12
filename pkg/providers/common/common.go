@@ -14,8 +14,10 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -36,32 +38,65 @@ type (
 	ReasoningDetail        = protocoltypes.ReasoningDetail
 )
 
-const DefaultRequestTimeout = 120 * time.Second
+const (
+	DefaultRequestTimeout = 120 * time.Second
+
+	// DefaultDialTimeout bounds the TCP connection phase so an unreachable LLM
+	// endpoint fails in seconds instead of waiting for the overall request timeout.
+	DefaultDialTimeout = 8 * time.Second
+
+	defaultDialKeepAlive = 30 * time.Second
+	dialTimeoutEnv       = "PICOCLAW_LLM_DIAL_TIMEOUT"
+)
 
 // NewHTTPClient creates an *http.Client with an optional proxy and the default timeout.
 func NewHTTPClient(proxy string) *http.Client {
-	client := &http.Client{
-		Timeout: DefaultRequestTimeout,
+	return &http.Client{
+		Timeout:   DefaultRequestTimeout,
+		Transport: newHTTPTransport(proxy),
 	}
+}
+
+// newHTTPTransport clones http.DefaultTransport so its proxy environment
+// handling, TLS handshake timeout, HTTP/2 settings, and other defaults are
+// preserved, then bounds only the TCP dial phase.
+func newHTTPTransport(proxy string) *http.Transport {
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		base = &http.Transport{Proxy: http.ProxyFromEnvironment}
+	}
+	tr := base.Clone()
+
 	if proxy != "" {
 		parsed, err := url.Parse(proxy)
 		if err == nil {
-			// Preserve http.DefaultTransport settings (TLS, HTTP/2, timeouts, etc.)
-			if base, ok := http.DefaultTransport.(*http.Transport); ok {
-				tr := base.Clone()
-				tr.Proxy = http.ProxyURL(parsed)
-				client.Transport = tr
-			} else {
-				// Fallback: minimal transport if DefaultTransport is not *http.Transport.
-				client.Transport = &http.Transport{
-					Proxy: http.ProxyURL(parsed),
-				}
-			}
+			tr.Proxy = http.ProxyURL(parsed)
 		} else {
 			log.Printf("common: invalid proxy URL %q: %v", proxy, err)
 		}
 	}
-	return client
+
+	tr.DialContext = (&net.Dialer{
+		Timeout:   resolveDialTimeout(),
+		KeepAlive: defaultDialKeepAlive,
+	}).DialContext
+	return tr
+}
+
+// resolveDialTimeout returns the TCP dial timeout for LLM endpoints. It can be
+// overridden with PICOCLAW_LLM_DIAL_TIMEOUT (Go duration syntax, e.g. "5s").
+// Empty, invalid, or non-positive values fall back to DefaultDialTimeout.
+func resolveDialTimeout() time.Duration {
+	raw := strings.TrimSpace(os.Getenv(dialTimeoutEnv))
+	if raw == "" {
+		return DefaultDialTimeout
+	}
+	timeout, err := time.ParseDuration(raw)
+	if err != nil || timeout <= 0 {
+		log.Printf("common: invalid %s=%q, using default %s", dialTimeoutEnv, raw, DefaultDialTimeout)
+		return DefaultDialTimeout
+	}
+	return timeout
 }
 
 // --- Message serialization ---

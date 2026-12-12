@@ -564,7 +564,7 @@ func (p *Provider) ChatStreamEvents(
 	// Use a client without Timeout for streaming — the http.Client.Timeout covers
 	// the entire request lifecycle including body reads, which would kill long streams.
 	// Context cancellation still provides the safety net.
-	streamClient := &http.Client{Transport: p.httpClient.Transport}
+	streamClient := p.newStreamClient()
 	resp, err := streamClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to send request: %w", err)
@@ -576,6 +576,12 @@ func (p *Provider) ChatStreamEvents(
 	}
 
 	return parseStreamResponse(ctx, withStreamingReadIdleTimeout(resp.Body, defaultStreamingReadIdleTimeout), onChunk)
+}
+
+// newStreamClient returns a client without the overall request timeout while
+// reusing the shared transport, which carries the bounded TCP dial timeout.
+func (p *Provider) newStreamClient() *http.Client {
+	return &http.Client{Transport: p.httpClient.Transport}
 }
 
 func withStreamingReadIdleTimeout(body io.ReadCloser, timeout time.Duration) io.ReadCloser {
