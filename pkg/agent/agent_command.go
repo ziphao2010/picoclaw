@@ -299,6 +299,27 @@ func (al *AgentLoop) buildCommandsRuntime(
 			defer modelMu.RUnlock()
 			return agent.Model, resolvedCandidateProvider(agent.Candidates, cfg.Agents.Defaults.Provider)
 		}
+		rt.ListModels = func() (string, []string) {
+			modelMu := agent.modelStateMutex()
+			modelMu.RLock()
+			current := agent.Model
+			modelMu.RUnlock()
+			// Mirror the lookup in SwitchModel: every model_list alias is
+			// switchable, so every alias is listed.
+			names := make([]string, 0, len(cfg.ModelList))
+			seen := make(map[string]struct{}, len(cfg.ModelList))
+			for _, modelCfg := range cfg.ModelList {
+				if modelCfg == nil || modelCfg.ModelName == "" {
+					continue
+				}
+				if _, ok := seen[modelCfg.ModelName]; ok {
+					continue
+				}
+				seen[modelCfg.ModelName] = struct{}{}
+				names = append(names, modelCfg.ModelName)
+			}
+			return current, names
+		}
 		rt.SwitchModel = func(value string) (string, error) {
 			value = strings.TrimSpace(value)
 			modelMu := agent.modelStateMutex()
@@ -375,6 +396,9 @@ func (al *AgentLoop) buildCommandsRuntime(
 				agent.LightProvider,
 			)
 			return oldModel, nil
+		}
+		rt.PersistModel = func(value, previousModel string) string {
+			return al.persistSwitchedModel(agent, previousModel, value)
 		}
 
 		rt.ClearHistory = func() error {

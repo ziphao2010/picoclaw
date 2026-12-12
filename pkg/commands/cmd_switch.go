@@ -3,12 +3,13 @@ package commands
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 func switchCommand() Definition {
 	return Definition{
 		Name:        "switch",
-		Description: "Switch model",
+		Description: "Switch model (saved as default when supported)",
 		SubCommands: []SubCommand{
 			{
 				Name:        "model",
@@ -27,7 +28,13 @@ func switchCommand() Definition {
 					if err != nil {
 						return req.Reply(err.Error())
 					}
-					return req.Reply(fmt.Sprintf("Switched model from %s to %s", oldModel, value))
+					reply := fmt.Sprintf("Switched model from %s to %s", oldModel, value)
+					if rt.PersistModel != nil {
+						if note := strings.TrimSpace(rt.PersistModel(value, oldModel)); note != "" {
+							reply += "\n" + note
+						}
+					}
+					return req.Reply(reply)
 				},
 			},
 			{

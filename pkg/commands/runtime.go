@@ -60,8 +60,15 @@ type Runtime struct {
 	GetActiveTurn      func() any // Returning any to avoid circular dependency with agent package
 	GetContextStats    func() *ContextStats
 	SwitchModel        func(value string) (oldModel string, err error)
-	SwitchChannel      func(value string) error
-	ClearHistory       func() error
-	ReloadConfig       func() error
-	StopActiveTurn     func() (StopResult, error)
+	// PersistModel saves the switched model as the default model and returns a
+	// note appended to the switch confirmation. Nil disables persistence.
+	// ListModels returns every model alias from model_list and the one that is
+	// currently active. Nil (or an empty list) falls back to showing only the
+	// current model.
+	ListModels     func() (current string, names []string)
+	PersistModel   func(value, previousModel string) string
+	SwitchChannel  func(value string) error
+	ClearHistory   func() error
+	ReloadConfig   func() error
+	StopActiveTurn func() (StopResult, error)
 }

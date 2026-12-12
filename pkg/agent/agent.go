@@ -80,6 +80,12 @@ type AgentLoop struct {
 
 	reloadFunc func() error
 
+	// configPath is the config.json loaded by this loop. Commands that persist
+	// config changes (for example /switch model) write back to it.
+	configPath string
+	// configSaveMu serializes read-modify-write cycles on the config file.
+	configSaveMu sync.Mutex
+
 	providerFactory func(*config.ModelConfig) (providers.LLMProvider, string, error)
 }
 
