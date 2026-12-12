@@ -1,0 +1,13 @@
+[Unit]
+Description=WiFi 掉速看门狗（单次检查）
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+# 这台设备上出过事故：oneshot 脚本退出时默认 KillMode 会把它拉起的
+# nmcli 等网络子进程一起杀掉，造成网络永久掉线。只杀主进程，不碰子进程。
+KillMode=process
+TimeoutStartSec=120
+Nice=10
+EnvironmentFile=-/etc/default/wifi-watchdog
+ExecStart=/usr/local/sbin/wifi-watchdog.sh

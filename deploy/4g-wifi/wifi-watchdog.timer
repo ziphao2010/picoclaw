@@ -1,0 +1,11 @@
+[Unit]
+Description=每 60 秒运行一次 WiFi 掉速看门狗
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=60s
+AccuracySec=10s
+Unit=wifi-watchdog.service
+
+[Install]
+WantedBy=timers.target

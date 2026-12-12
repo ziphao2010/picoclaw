@@ -1,0 +1,77 @@
+# /etc/default/wifi-watchdog
+#
+# WiFi 掉速看门狗的可调项。由 systemd 的
+#   EnvironmentFile=-/etc/default/wifi-watchdog
+# 加载；不写 export，也不要用反引号或 $(...)（这里不是 shell 脚本）。
+#
+# 所有项都可以整行注释掉，未设置时使用脚本内置默认值
+# （与下面列出的值一致）。
+
+# ---- 总开关 ----
+
+# 允许 L2 自动重启：0=禁止，1=允许。
+# 首次部署建议先保持 0，用 DRY_RUN 观察一段时间再打开。
+ALLOW_REBOOT=0
+
+# 观察模式：1=只把“将要执行”的动作写进日志，不真的重连/重启。
+# 注意：观察模式下状态机照常推进，所以能看到完整的 L1 -> L2 阶梯。
+DRY_RUN=0
+
+# ---- 采样与判定 ----
+
+# 开机后多少分钟内只采样、不计数（驱动和 NetworkManager 尚未稳定）。
+WARMUP_MIN=3
+
+# 连续多少个坏样本触发 L1 重连。1 tick = 60 秒，5 即约 5 分钟。
+BAD_TICKS=5
+
+# L1 之后累计多少个坏样本升级到 L2。
+RECHECK_TICKS=3
+
+# 未动作时，连续多少个好样本才把坏计数清零。
+GOOD_TICKS=2
+
+# 动作之后，必须连续多少个好样本才算“已恢复”（防假恢复）。
+RECOVER_TICKS=3
+
+# 同一级别动作的冷却时间（分钟），用本次开机的单调 uptime 计算。
+ACTION_COOLDOWN_MIN=10
+
+# 坏样本阈值：tx <= BAD_TX_MAX 且 signal >= BAD_SIGNAL_MIN。
+BAD_TX_MAX=1.0
+# 好样本阈值：tx >= GOOD_TX_MIN。
+GOOD_TX_MIN=2.0
+# 信号不差的门限（dBm，越接近 0 越好；-72 比实测的 -60 ~ -68 更宽松）。
+BAD_SIGNAL_MIN=-72
+
+# 相对基线：只有该 BSSID 在最近这么多小时内出现过好样本，坏样本才计数。
+# 防止“开机就在弱信号处、速率本来就低”被误判。
+GOOD_RECENT_HOURS=72
+
+# ---- 自动重启保险 ----
+
+# 允许 L2 重启的最小开机时长（分钟）。
+MIN_UPTIME_MIN=30
+
+# 两次自动重启之间的最小间隔（分钟），跨重启用墙钟 epoch 计算。
+REBOOT_COOLDOWN_MIN=360
+
+# 最近 24 小时内最多自动重启次数。
+REBOOT_MAX_PER_DAY=2
+
+# 允许触发 L2 整机重启的驱动白名单（空格分隔）。
+# USB 网卡（rtw88）掉速不重启整机，所以不在列表里。
+REBOOT_DRIVERS="wcn36xx"
+
+# 重启后验证窗口（分钟，从 WARMUP 结束算起）。
+# 窗口内该 BSSID 出现好样本 = 重启有效；超时仍无好样本 = 重启无效。
+VERIFY_MIN=30
+
+# 重启无效后，该 BSSID 的退避时长（小时）。
+# 退避期内不做任何动作，保证同一个网络 24 小时内最多被误重启一次。
+BACKOFF_HOURS=24
+
+# ---- 日志 ----
+
+# 心跳摘要间隔（分钟）。正常 tick 不写日志，只写状态变化/动作/错误/心跳。
+HEARTBEAT_MIN=60
