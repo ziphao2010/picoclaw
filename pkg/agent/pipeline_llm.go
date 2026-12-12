@@ -324,7 +324,8 @@ func (p *Pipeline) CallLLM(
 		}
 
 		errMsg := strings.ToLower(err.Error())
-		retryReason, isTransientError := transientLLMRetryReason(err)
+		retryPlan := planLLMRetry(err, retry, maxRetries, backoffSecs)
+		retryReason, isTransientError := retryPlan.Reason, retryPlan.Transient
 		isContextError := !isTransientError && (strings.Contains(errMsg, "context_length_exceeded") ||
 			strings.Contains(errMsg, "context window") ||
 			strings.Contains(errMsg, "context_window") ||
@@ -336,24 +337,26 @@ func (p *Pipeline) CallLLM(
 			strings.Contains(errMsg, "prompt is too long") ||
 			strings.Contains(errMsg, "request too large"))
 
-		if isTransientError && retry < maxRetries {
-			backoff := time.Duration(retry+1) * time.Duration(backoffSecs) * time.Second
+		if retryPlan.Retry {
+			backoff := retryPlan.Backoff
 			al.emitEvent(
 				runtimeevents.KindAgentLLMRetry,
 				ts.eventMeta("runTurn", "turn.llm.retry"),
 				LLMRetryPayload{
 					Attempt:    retry + 1,
-					MaxRetries: maxRetries,
+					MaxRetries: retryPlan.MaxRetries,
 					Reason:     retryReason,
 					Error:      err.Error(),
 					Backoff:    backoff,
 				},
 			)
 			logger.WarnCF("agent", "Transient LLM error, retrying after backoff", map[string]any{
-				"error":   err.Error(),
-				"reason":  retryReason,
-				"retry":   retry,
-				"backoff": backoff.String(),
+				"error":        err.Error(),
+				"reason":       retryReason,
+				"retry":        retry,
+				"max_retries":  retryPlan.MaxRetries,
+				"connectivity": retryPlan.Connectivity,
+				"backoff":      backoff.String(),
 			})
 			if sleepErr := sleepWithContext(turnCtx, backoff); sleepErr != nil {
 				if ts.hardAbortRequested() {
@@ -504,7 +507,11 @@ func (p *Pipeline) CallLLM(
 				"model":     exec.llmModel,
 				"error":     err.Error(),
 			})
-		return ControlBreak, fmt.Errorf("LLM call failed after retries: %w", err)
+		modelName := exec.llmModelName
+		if strings.TrimSpace(modelName) == "" {
+			modelName = exec.llmModel
+		}
+		return ControlBreak, wrapLLMCallError(err, modelName, modelEndpointHostPort(exec.activeModelConfig))
 	}
 
 	// AfterLLM hook
@@ -858,4 +865,52 @@ func transientLLMRetryReason(err error) (string, bool) {
 	}
 
 	return "", false
+}
+
+// Connectivity failures point at an endpoint that is unreachable, so retrying
+// many times with the configured backoff only delays the user-visible error.
+// They get one short retry; every other transient error keeps upstream behavior.
+const (
+	connectivityRetryLimit   = 1
+	connectivityRetryBackoff = 2 * time.Second
+)
+
+type llmRetryPlan struct {
+	Reason       string
+	Backoff      time.Duration
+	MaxRetries   int
+	Retry        bool
+	Transient    bool
+	Connectivity bool
+}
+
+func planLLMRetry(err error, retry, maxRetries, backoffSecs int) llmRetryPlan {
+	reason, transient := transientLLMRetryReason(err)
+	if providers.IsConnectivityError(err) {
+		plan := llmRetryPlan{
+			Reason:       "network",
+			MaxRetries:   connectivityRetryLimit,
+			Transient:    true,
+			Connectivity: true,
+		}
+		if reason != "" {
+			plan.Reason = reason
+		}
+		if retry < connectivityRetryLimit {
+			plan.Backoff = connectivityRetryBackoff
+			plan.Retry = true
+		}
+		return plan
+	}
+
+	plan := llmRetryPlan{
+		Reason:     reason,
+		MaxRetries: maxRetries,
+		Transient:  transient,
+	}
+	if transient && retry < maxRetries {
+		plan.Backoff = time.Duration(retry+1) * time.Duration(backoffSecs) * time.Second
+		plan.Retry = true
+	}
+	return plan
 }

@@ -748,7 +748,7 @@ func TestPipeline_CallLLM_RetryConfigRespected(t *testing.T) {
 	}
 
 	msgBus := bus.NewMessageBus()
-	provider := &errorProvider{errType: "connection_reset"}
+	provider := &errorProvider{errType: "timeout"}
 	al := NewAgentLoop(cfg, msgBus, provider)
 	defer al.Close()
 	agent := al.registry.GetDefaultAgent()
@@ -784,7 +784,7 @@ func TestPipeline_CallLLM_RetryConfigRespected(t *testing.T) {
 func TestPipeline_CallLLM_RetryCountLimit(t *testing.T) {
 	tmpDir := t.TempDir()
 
-	counterPrv := &countingErrorProvider{errType: "connection_reset", targetCalls: 5}
+	counterPrv := &countingErrorProvider{errType: "timeout", targetCalls: 5}
 	cfg := &config.Config{
 		Agents: config.AgentsConfig{
 			Defaults: config.AgentDefaults{
@@ -844,6 +844,9 @@ func (p *countingErrorProvider) Chat(
 	p.mu.Lock()
 	p.callCount++
 	p.mu.Unlock()
+	if p.errType == "timeout" {
+		return nil, context.DeadlineExceeded
+	}
 	return nil, errors.New("connection reset by peer")
 }
 

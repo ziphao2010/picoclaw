@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"syscall"
 	"testing"
 	"time"
 
@@ -413,6 +414,41 @@ func TestConfiguredStreamingPreChunkFailureFallsBackToChat(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("expected fallback outbound after pre-chunk stream failure")
+	}
+}
+
+func TestConfiguredStreamingPreChunkConnectivityFailureSkipsChatFallback(t *testing.T) {
+	cfg := newConfiguredStreamingTestConfig(t, true, true, nil)
+	msgBus := bus.NewMessageBus()
+	msgBus.SetStreamDelegate(configuredStreamingDelegate{streamer: &recordingStreamer{}})
+	connectivityErr := retryDialFailure(&os.SyscallError{Syscall: "connect", Err: syscall.ECONNREFUSED})
+	provider := &configuredStreamingProvider{
+		streamPlan: []configuredStreamingCall{
+			{err: connectivityErr},
+			{err: connectivityErr},
+		},
+		chatResponse: &providers.LLMResponse{Content: "chat after stream failure"},
+	}
+	al := NewAgentLoop(cfg, msgBus, provider)
+	defer al.Close()
+
+	_, err := al.runAgentLoop(
+		context.Background(),
+		al.GetRegistry().GetDefaultAgent(),
+		configuredStreamingProcessOptions("pico"),
+	)
+	if err == nil {
+		t.Fatal("expected connectivity error")
+	}
+	var unreachable *modelUnreachableError
+	if !errors.As(err, &unreachable) {
+		t.Fatalf("error = %T %v, want *modelUnreachableError", err, err)
+	}
+	if provider.streamCalls != 2 {
+		t.Fatalf("ChatStream calls = %d, want 2 (initial + one connectivity retry)", provider.streamCalls)
+	}
+	if provider.chatCalls != 0 {
+		t.Fatalf("Chat calls = %d, want 0 because connectivity failures skip the stream->chat fallback", provider.chatCalls)
 	}
 }
 

@@ -137,6 +137,18 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 	}
 	if streamErr != nil {
 		if !publisher.Published() {
+			// A connectivity failure means the endpoint itself is unreachable;
+			// retrying the same endpoint with a non-streaming request cannot
+			// succeed and would only double the wait before the error surfaces.
+			if providers.IsConnectivityError(streamErr) {
+				logger.WarnCF("agent", "ChatStream failed before visible output; endpoint unreachable", map[string]any{
+					"agent_id": ts.agent.ID,
+					"channel":  ts.channel,
+					"model":    exec.llmModel,
+					"error":    streamErr.Error(),
+				})
+				return nil, true, streamErr
+			}
 			logger.WarnCF("agent", "ChatStream failed before visible output; retrying with Chat", map[string]any{
 				"agent_id": ts.agent.ID,
 				"channel":  ts.channel,
