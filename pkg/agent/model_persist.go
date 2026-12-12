@@ -18,6 +18,10 @@ const (
 // persistSwitchedModel saves value as agents.defaults.model_name when the
 // switched agent's previous model came from the global default. It never fails
 // the switch; the returned note is appended to the command reply.
+//
+// Only that single key is rewritten on disk. SaveConfig would serialize this
+// process's startup snapshot over the whole file and rewrite .security.yml,
+// silently reverting edits made by other writers in the meantime.
 func (al *AgentLoop) persistSwitchedModel(agent *AgentInstance, previousModel, value string) string {
 	if al == nil || agent == nil {
 		return modelPersistRunOnlyNote
@@ -37,8 +41,7 @@ func (al *AgentLoop) persistSwitchedModel(agent *AgentInstance, previousModel, v
 	al.configSaveMu.Lock()
 	defer al.configSaveMu.Unlock()
 
-	cfg.Agents.Defaults.ModelName = value
-	if err := config.SaveConfig(path, cfg); err != nil {
+	if err := config.SetDefaultModelNameInFile(path, value); err != nil {
 		logger.WarnCF("agent", "Failed to persist switched model as default", map[string]any{
 			"agent_id": agent.ID,
 			"model":    value,
@@ -47,6 +50,9 @@ func (al *AgentLoop) persistSwitchedModel(agent *AgentInstance, previousModel, v
 		})
 		return fmt.Sprintf("（已切换到新模型，但保存为默认模型失败：%v）", err)
 	}
+	// Update the in-memory config only after the file write succeeded, so a
+	// failed write leaves the running default unchanged.
+	cfg.Agents.Defaults.ModelName = value
 
 	logger.InfoCF("agent", "Persisted switched model as default", map[string]any{
 		"agent_id": agent.ID,

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -100,8 +101,126 @@ func TestPersistSwitchedModel_UpdatesConfigAndFile(t *testing.T) {
 	}
 }
 
+func TestPersistSwitchedModel_DoesNotRollbackExternalEdits(t *testing.T) {
+	cfg, path := persistTestConfig(t, nil)
+
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(config.json) error = %v", err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(original, &root); err != nil {
+		t.Fatalf("json.Unmarshal(config.json) error = %v", err)
+	}
+
+	// Simulate another writer (web console, CLI, editor) editing the files
+	// after this agent loaded its startup snapshot.
+	agents := root["agents"].(map[string]any)
+	defaults := agents["defaults"].(map[string]any)
+	defaults["max_tokens"] = float64(4096)
+	gateway := root["gateway"].(map[string]any)
+	gateway["port"] = float64(19001)
+	models := root["model_list"].([]any)
+	models[0].(map[string]any)["model_name"] = "home-model-v2"
+	root["model_list"] = append(models, map[string]any{
+		"model_name": "external-model",
+		"provider":   "openai",
+		"model":      "external-coder",
+		"api_base":   "http://127.0.0.1:9/v1",
+		"api_keys":   []any{"sk-external-secret"},
+	})
+	external, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		t.Fatalf("json.MarshalIndent(config.json) error = %v", err)
+	}
+	if err := os.WriteFile(path, external, 0o600); err != nil {
+		t.Fatalf("WriteFile(config.json) error = %v", err)
+	}
+
+	securityPath := filepath.Join(filepath.Dir(path), config.SecurityConfigFile)
+	externalSecurity := []byte("# written by another process\ncustom_marker: keep-me\n")
+	if err := os.WriteFile(securityPath, externalSecurity, 0o600); err != nil {
+		t.Fatalf("WriteFile(.security.yml) error = %v", err)
+	}
+
+	oldValue := []byte(`"home-model"`)
+	idx := bytes.Index(external, oldValue)
+	if idx < 0 || bytes.Count(external, oldValue) != 1 {
+		t.Fatalf("test setup: %s must appear exactly once in the external config", oldValue)
+	}
+
+	al := &AgentLoop{cfg: cfg, configPath: path}
+	agent := &AgentInstance{ID: "main", Model: "backup-model"}
+
+	note := al.persistSwitchedModel(agent, "home-model", "backup-model")
+	if note != modelPersistSavedNote {
+		t.Fatalf("note = %q, want %q", note, modelPersistSavedNote)
+	}
+
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(config.json) error = %v", err)
+	}
+	want := make([]byte, 0, len(external))
+	want = append(want, external[:idx]...)
+	want = append(want, []byte(`"backup-model"`)...)
+	want = append(want, external[idx+len(oldValue):]...)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("external edits were rolled back or unrelated bytes changed\n got: %s\nwant: %s", got, want)
+	}
+
+	reloaded, err := config.LoadConfig(path)
+	if err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+	if reloaded.Agents.Defaults.ModelName != "backup-model" {
+		t.Fatalf("reloaded model_name = %q, want backup-model", reloaded.Agents.Defaults.ModelName)
+	}
+	if reloaded.Agents.Defaults.MaxTokens != 4096 {
+		t.Fatalf("reloaded max_tokens = %d, want 4096 (external edit lost)", reloaded.Agents.Defaults.MaxTokens)
+	}
+	if reloaded.Gateway.Port != 19001 {
+		t.Fatalf("reloaded gateway.port = %d, want 19001 (external edit lost)", reloaded.Gateway.Port)
+	}
+
+	var foundRenamed, foundExternal bool
+	for _, model := range reloaded.ModelList {
+		switch model.ModelName {
+		case "home-model-v2":
+			foundRenamed = true
+		case "external-model":
+			foundExternal = true
+			if key := model.APIKey(); key != "sk-external-secret" {
+				t.Fatalf("external model api key = %q, want sk-external-secret", key)
+			}
+		}
+	}
+	if !foundRenamed {
+		t.Fatal("externally renamed model is missing after persist")
+	}
+	if !foundExternal {
+		t.Fatal("externally added model is missing after persist")
+	}
+
+	gotSecurity, err := os.ReadFile(securityPath)
+	if err != nil {
+		t.Fatalf("ReadFile(.security.yml) error = %v", err)
+	}
+	if !bytes.Equal(gotSecurity, externalSecurity) {
+		t.Fatalf(".security.yml was rewritten:\n got: %s\nwant: %s", gotSecurity, externalSecurity)
+	}
+	if cfg.Agents.Defaults.ModelName != "backup-model" {
+		t.Fatalf("in-memory model_name = %q, want backup-model", cfg.Agents.Defaults.ModelName)
+	}
+}
+
 func TestPersistSwitchedModel_ConfigJSONHasNoPlaintextKeys(t *testing.T) {
 	cfg, path := persistTestConfig(t, nil)
+	securityPath := filepath.Join(filepath.Dir(path), config.SecurityConfigFile)
+	securityBefore, err := os.ReadFile(securityPath)
+	if err != nil {
+		t.Fatalf("ReadFile(.security.yml) error = %v", err)
+	}
 	al := &AgentLoop{cfg: cfg, configPath: path}
 	agent := &AgentInstance{ID: "main", Model: "backup-model"}
 
@@ -119,12 +238,16 @@ func TestPersistSwitchedModel_ConfigJSONHasNoPlaintextKeys(t *testing.T) {
 		}
 	}
 
-	security, err := os.ReadFile(filepath.Join(filepath.Dir(path), config.SecurityConfigFile))
+	securityAfter, err := os.ReadFile(securityPath)
 	if err != nil {
 		t.Fatalf("ReadFile(.security.yml) error = %v", err)
 	}
-	if !strings.Contains(string(security), "sk-home-secret") {
-		t.Fatalf(".security.yml should retain the api key: %s", security)
+	// Persisting a model switch must not rewrite the secrets file at all.
+	if !bytes.Equal(securityBefore, securityAfter) {
+		t.Fatalf(".security.yml changed:\nbefore: %s\nafter:  %s", securityBefore, securityAfter)
+	}
+	if !strings.Contains(string(securityAfter), "sk-home-secret") {
+		t.Fatalf(".security.yml should retain the api key: %s", securityAfter)
 	}
 }
 
@@ -147,13 +270,11 @@ func TestPersistSwitchedModel_IndependentAgentOnlyAppliesToRun(t *testing.T) {
 	}
 }
 
-func TestPersistSwitchedModel_SaveFailureKeepsSwitch(t *testing.T) {
+func TestPersistSwitchedModel_WriteFailureKeepsMemoryUnchanged(t *testing.T) {
 	cfg, _ := persistTestConfig(t, nil)
-	dir := t.TempDir()
-	blockedPath := filepath.Join(dir, "config.json")
-	if err := os.Mkdir(blockedPath, 0o755); err != nil {
-		t.Fatalf("Mkdir() error = %v", err)
-	}
+	// A path that does not exist: the write fails and the file must not be
+	// created either.
+	blockedPath := filepath.Join(t.TempDir(), "missing", "config.json")
 
 	al := &AgentLoop{cfg: cfg, configPath: blockedPath}
 	agent := &AgentInstance{ID: "main", Model: "backup-model"}
@@ -165,8 +286,8 @@ func TestPersistSwitchedModel_SaveFailureKeepsSwitch(t *testing.T) {
 	if agent.Model != "backup-model" {
 		t.Fatalf("agent model = %q, want switched model to remain active", agent.Model)
 	}
-	if cfg.Agents.Defaults.ModelName != "backup-model" {
-		t.Fatalf("in-memory model_name = %q, want backup-model", cfg.Agents.Defaults.ModelName)
+	if cfg.Agents.Defaults.ModelName != "home-model" {
+		t.Fatalf("in-memory model_name = %q, want unchanged home-model", cfg.Agents.Defaults.ModelName)
 	}
 }
 
