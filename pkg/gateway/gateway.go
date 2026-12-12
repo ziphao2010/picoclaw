@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/signal"
@@ -888,9 +889,13 @@ func createHeartbeatHandler(agentLoop *agent.AgentLoop) func(prompt, channel, ch
 	}
 }
 
+// resumePromptMarker starts every resume prompt; it is how an unanswered one
+// is recognized in a session's history.
+const resumePromptMarker = "系统提示：PicoClaw 进程刚刚重启。"
+
 // resumePrompt is injected once after startup so an interrupted task can
 // continue without the user sending another message.
-const resumePrompt = "系统提示：PicoClaw 进程刚刚重启。请检查当前会话中是否有未完成的任务；如果有，直接继续完成，不要重复已完成的部分；如果没有，只回复 HEARTBEAT_OK，不要执行任何其他操作或解释。"
+const resumePrompt = resumePromptMarker + "请检查当前会话中是否有未完成的任务；如果有，直接继续完成，不要重复已完成的部分；如果没有，只回复 HEARTBEAT_OK，不要执行任何其他操作或解释。"
 
 // resumeSessionMeta is the subset of the on-disk session meta file needed to
 // locate the most recently active session per channel.
@@ -910,6 +915,46 @@ type resumeTarget struct {
 	chatID   string
 	senderID string
 	updated  time.Time
+	// history is the session's JSONL file, used to tell whether an earlier
+	// resume prompt is still unanswered.
+	history string
+}
+
+// resumePromptPending reports whether the last message recorded in a session
+// is a resume prompt that never got a reply. While the model is unreachable,
+// every restart would otherwise append another one, and once the model is
+// back it would be greeted by a pile of identical prompts.
+func resumePromptPending(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+
+	// Only the tail matters; sessions are small, so read the last 8 KiB.
+	if info, err := f.Stat(); err == nil && info.Size() > 8192 {
+		if _, err := f.Seek(-8192, io.SeekEnd); err != nil {
+			return false
+		}
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return false
+	}
+	trimmed := strings.TrimRight(string(data), "\r\n")
+	if trimmed == "" {
+		return false
+	}
+	last := trimmed[strings.LastIndexByte(trimmed, '\n')+1:]
+
+	var msg struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(last)), &msg); err != nil {
+		return false
+	}
+	return msg.Role == "user" && strings.HasPrefix(msg.Content, resumePromptMarker)
 }
 
 // maybeResumeLastSession injects a resume prompt into the most recently active
@@ -971,6 +1016,7 @@ func maybeResumeLastSession(ctx context.Context, msgBus *bus.MessageBus, homePat
 			targets[channel] = &resumeTarget{
 				channel: channel, account: meta.Scope.Account,
 				chatID: chatID, senderID: senderID, updated: meta.UpdatedAt,
+				history: filepath.Join(dir, strings.TrimSuffix(entry.Name(), ".meta.json")+".jsonl"),
 			}
 		}
 	}
@@ -980,6 +1026,12 @@ func maybeResumeLastSession(ctx context.Context, msgBus *bus.MessageBus, homePat
 		return
 	}
 	for _, t := range targets {
+		if resumePromptPending(t.history) {
+			logger.InfoCF("resume", "resume skipped: previous resume prompt is still unanswered", map[string]any{
+				"channel": t.channel, "chat_id": t.chatID,
+			})
+			continue
+		}
 		msg := bus.InboundMessage{
 			Context: bus.InboundContext{
 				Channel:  t.channel,
