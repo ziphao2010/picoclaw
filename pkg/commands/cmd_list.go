@@ -6,6 +6,20 @@ import (
 	"strings"
 )
 
+// formatModelList renders the configured model aliases for /list models,
+// marking the active one. The order follows model_list.
+func formatModelList(current string, names []string) string {
+	lines := make([]string, 0, len(names))
+	for _, name := range names {
+		if name == current {
+			lines = append(lines, fmt.Sprintf("- %s (current)", name))
+		} else {
+			lines = append(lines, "- "+name)
+		}
+	}
+	return fmt.Sprintf("Models:\n%s\n\nSwitch with: /switch model to <name>", strings.Join(lines, "\n"))
+}
+
 func listCommand() Definition {
 	return Definition{
 		Name:        "list",
@@ -17,6 +31,11 @@ func listCommand() Definition {
 				Handler: func(_ context.Context, req Request, rt *Runtime) error {
 					if rt == nil || rt.GetModelInfo == nil {
 						return req.Reply(unavailableMsg)
+					}
+					if rt.ListModels != nil {
+						if current, names := rt.ListModels(); len(names) > 0 {
+							return req.Reply(formatModelList(current, names))
+						}
 					}
 					name, provider := rt.GetModelInfo()
 					if provider == "" {
