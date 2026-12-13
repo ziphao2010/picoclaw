@@ -42,6 +42,7 @@ type Provider struct {
 	extraBody      map[string]any // Additional fields to inject into request body
 	customHeaders  map[string]string
 	userAgent      string
+	sessionHeader  string // Request header name for the per-conversation session ID
 }
 
 type Option func(*Provider)
@@ -100,6 +101,15 @@ func WithExtraBody(extraBody map[string]any) Option {
 func WithCustomHeaders(customHeaders map[string]string) Option {
 	return func(p *Provider) {
 		p.customHeaders = customHeaders
+	}
+}
+
+// WithSessionHeader configures the request header that carries a per-
+// conversation session ID derived from the session key passed in the call
+// options. An empty or whitespace-only header name disables the feature.
+func WithSessionHeader(sessionHeader string) Option {
+	return func(p *Provider) {
+		p.sessionHeader = strings.TrimSpace(sessionHeader)
 	}
 }
 
@@ -332,6 +342,18 @@ func (p *Provider) applyCustomHeaders(req *http.Request) {
 	}
 }
 
+// applySessionHeader stamps the per-conversation session ID on req. The ID is
+// derived from the call options on every request because a single provider
+// instance is shared by concurrent sessions. It must run after
+// applyCustomHeaders so an explicit session header wins over a static one.
+func (p *Provider) applySessionHeader(req *http.Request, options map[string]any) {
+	if p.sessionHeader == "" {
+		return
+	}
+	sessionKey, _ := options[common.OptionSessionKey].(string)
+	req.Header.Set(p.sessionHeader, common.SessionHeaderID(sessionKey))
+}
+
 func (p *Provider) SetProviderName(providerName string) {
 	p.providerName = strings.ToLower(strings.TrimSpace(providerName))
 }
@@ -488,6 +510,7 @@ func (p *Provider) Chat(
 		req.Header.Set("Authorization", "Bearer "+p.apiKey)
 	}
 	p.applyCustomHeaders(req)
+	p.applySessionHeader(req, options)
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
@@ -560,6 +583,7 @@ func (p *Provider) ChatStreamEvents(
 		req.Header.Set("Authorization", "Bearer "+p.apiKey)
 	}
 	p.applyCustomHeaders(req)
+	p.applySessionHeader(req, options)
 
 	// Use a client without Timeout for streaming — the http.Client.Timeout covers
 	// the entire request lifecycle including body reads, which would kill long streams.

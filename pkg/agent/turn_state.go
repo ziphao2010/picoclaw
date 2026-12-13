@@ -196,9 +196,14 @@ type turnState struct {
 	profile config.EffectiveTurnProfile
 	scope   turnEventScope
 
-	turnID            string
-	agentID           string
-	sessionKey        string
+	turnID     string
+	agentID    string
+	sessionKey string
+	// headerSessionKey is the conversation this turn's provider requests belong
+	// to (used for prompt-cache affinity). It normally equals sessionKey, but
+	// subturns inherit their parent's value because their own sessionKey is a
+	// child ID that would otherwise split one conversation across cache buckets.
+	headerSessionKey  string
 	activeSkills      []string
 	attemptedSkills   []string
 	skillContextTrace []SkillContextSnapshot
@@ -264,22 +269,23 @@ type turnState struct {
 
 func newTurnState(agent *AgentInstance, opts processOptions, scope turnEventScope) *turnState {
 	ts := &turnState{
-		agent:        agent,
-		opts:         opts,
-		profile:      opts.TurnProfile,
-		scope:        scope,
-		turnID:       scope.turnID,
-		agentID:      agent.ID,
-		sessionKey:   opts.Dispatch.SessionKey,
-		activeSkills: activeSkillNames(agent, opts),
-		turnCtx:      cloneTurnContext(scope.context),
-		channel:      opts.Dispatch.Channel(),
-		chatID:       opts.Dispatch.ChatID(),
-		workspace:    agent.Workspace,
-		userMessage:  opts.Dispatch.UserMessage,
-		media:        append([]string(nil), opts.Dispatch.Media...),
-		phase:        TurnPhaseSetup,
-		startedAt:    time.Now(),
+		agent:            agent,
+		opts:             opts,
+		profile:          opts.TurnProfile,
+		scope:            scope,
+		turnID:           scope.turnID,
+		agentID:          agent.ID,
+		sessionKey:       opts.Dispatch.SessionKey,
+		headerSessionKey: opts.Dispatch.SessionKey,
+		activeSkills:     activeSkillNames(agent, opts),
+		turnCtx:          cloneTurnContext(scope.context),
+		channel:          opts.Dispatch.Channel(),
+		chatID:           opts.Dispatch.ChatID(),
+		workspace:        agent.Workspace,
+		userMessage:      opts.Dispatch.UserMessage,
+		media:            append([]string(nil), opts.Dispatch.Media...),
+		phase:            TurnPhaseSetup,
+		startedAt:        time.Now(),
 	}
 
 	// Bind session store and capture initial history length for rollback logic

@@ -2,6 +2,8 @@ package openai_compat
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -2214,5 +2216,241 @@ func TestProvider_StreamClientSharesDialBoundedTransport(t *testing.T) {
 	}
 	if streamClient.Transport != p.httpClient.Transport {
 		t.Fatal("stream client should reuse the bounded shared transport")
+	}
+}
+
+// =============================================================================
+// Per-conversation session header
+// =============================================================================
+
+// expectedSessionHeaderValue restates the wire contract independently of the
+// production helper: the gateway receives "ses_" plus the SHA-256 hex digest of
+// the session key, and blank keys use the reserved system label.
+func expectedSessionHeaderValue(sessionKey string) string {
+	if strings.TrimSpace(sessionKey) == "" {
+		sessionKey = "picoclaw:system"
+	}
+	sum := sha256.Sum256([]byte(sessionKey))
+	return "ses_" + hex.EncodeToString(sum[:])
+}
+
+func writeChatCompletionResponse(t *testing.T, w http.ResponseWriter) {
+	t.Helper()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"choices": []map[string]any{
+			{
+				"message":       map[string]any{"content": "ok"},
+				"finish_reason": "stop",
+			},
+		},
+	})
+}
+
+func TestProviderChat_SessionHeaderPerConversation(t *testing.T) {
+	var mu sync.Mutex
+	var gotValues []string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		gotValues = append(gotValues, r.Header.Get("x-opencode-session"))
+		mu.Unlock()
+		writeChatCompletionResponse(t, w)
+	}))
+	defer server.Close()
+
+	p := NewProvider("key", server.URL, "", WithSessionHeader("x-opencode-session"))
+
+	keys := []string{"sk_v1_first_conversation", "agent:main:telegram:direct:42"}
+	for _, key := range keys {
+		_, err := p.Chat(
+			t.Context(),
+			[]Message{{Role: "user", Content: "hi"}},
+			nil,
+			"gpt-4o",
+			map[string]any{"session_key": key},
+		)
+		if err != nil {
+			t.Fatalf("Chat(%q) error = %v", key, err)
+		}
+	}
+	// Repeating the first conversation must produce the same value again.
+	_, err := p.Chat(
+		t.Context(),
+		[]Message{{Role: "user", Content: "hi"}},
+		nil,
+		"gpt-4o",
+		map[string]any{"session_key": keys[0]},
+	)
+	if err != nil {
+		t.Fatalf("Chat(repeat) error = %v", err)
+	}
+
+	mu.Lock()
+	values := append([]string(nil), gotValues...)
+	mu.Unlock()
+
+	if len(values) != 3 {
+		t.Fatalf("captured %d requests, want 3", len(values))
+	}
+	if values[0] != expectedSessionHeaderValue(keys[0]) {
+		t.Fatalf("first session header = %q, want %q", values[0], expectedSessionHeaderValue(keys[0]))
+	}
+	if values[1] != expectedSessionHeaderValue(keys[1]) {
+		t.Fatalf("second session header = %q, want %q", values[1], expectedSessionHeaderValue(keys[1]))
+	}
+	if values[0] == values[1] {
+		t.Fatalf("different sessions produced the same header value %q", values[0])
+	}
+	if values[2] != values[0] {
+		t.Fatalf("repeated session header = %q, want %q", values[2], values[0])
+	}
+	for i, key := range keys {
+		if strings.Contains(values[i], key) {
+			t.Fatalf("session header %q leaks the raw session key %q", values[i], key)
+		}
+	}
+}
+
+func TestProviderChat_SessionHeaderNotSentWithoutConfig(t *testing.T) {
+	var got string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("x-opencode-session")
+		writeChatCompletionResponse(t, w)
+	}))
+	defer server.Close()
+
+	p := NewProvider("key", server.URL, "")
+
+	_, err := p.Chat(
+		t.Context(),
+		[]Message{{Role: "user", Content: "hi"}},
+		nil,
+		"gpt-4o",
+		map[string]any{"session_key": "sk_v1_should_not_be_sent"},
+	)
+	if err != nil {
+		t.Fatalf("Chat() error = %v", err)
+	}
+	if got != "" {
+		t.Fatalf("x-opencode-session = %q, want empty when session_header is not configured", got)
+	}
+}
+
+func TestProviderChat_SessionHeaderWhitespaceDisablesHeader(t *testing.T) {
+	var got string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("x-opencode-session")
+		writeChatCompletionResponse(t, w)
+	}))
+	defer server.Close()
+
+	p := NewProvider("key", server.URL, "", WithSessionHeader("   "))
+
+	_, err := p.Chat(
+		t.Context(),
+		[]Message{{Role: "user", Content: "hi"}},
+		nil,
+		"gpt-4o",
+		map[string]any{"session_key": "sk_v1_session"},
+	)
+	if err != nil {
+		t.Fatalf("Chat() error = %v", err)
+	}
+	if got != "" {
+		t.Fatalf("x-opencode-session = %q, want empty for a blank header name", got)
+	}
+}
+
+func TestProviderChat_SessionHeaderWithoutSessionKeyUsesSystemValue(t *testing.T) {
+	var got string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("x-opencode-session")
+		writeChatCompletionResponse(t, w)
+	}))
+	defer server.Close()
+
+	p := NewProvider("key", server.URL, "", WithSessionHeader("x-opencode-session"))
+
+	_, err := p.Chat(
+		t.Context(),
+		[]Message{{Role: "user", Content: "hi"}},
+		nil,
+		"gpt-4o",
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("Chat() error = %v", err)
+	}
+	if want := expectedSessionHeaderValue(""); got != want {
+		t.Fatalf("session header = %q, want system value %q", got, want)
+	}
+}
+
+func TestProviderChat_SessionHeaderOverridesCustomHeader(t *testing.T) {
+	var got string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("x-opencode-session")
+		writeChatCompletionResponse(t, w)
+	}))
+	defer server.Close()
+
+	p := NewProvider(
+		"key",
+		server.URL,
+		"",
+		WithCustomHeaders(map[string]string{"x-opencode-session": "static-value"}),
+		WithSessionHeader("x-opencode-session"),
+	)
+
+	const key = "sk_v1_override"
+	_, err := p.Chat(
+		t.Context(),
+		[]Message{{Role: "user", Content: "hi"}},
+		nil,
+		"gpt-4o",
+		map[string]any{"session_key": key},
+	)
+	if err != nil {
+		t.Fatalf("Chat() error = %v", err)
+	}
+	if want := expectedSessionHeaderValue(key); got != want {
+		t.Fatalf("session header = %q, want %q (session header must win over custom_headers)", got, want)
+	}
+}
+
+func TestProviderChatStream_SessionHeaderInjected(t *testing.T) {
+	var got string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("x-opencode-session")
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+
+	p := NewProvider("key", server.URL, "", WithSessionHeader("x-opencode-session"))
+
+	out, err := p.ChatStream(
+		t.Context(),
+		[]Message{{Role: "user", Content: "hi"}},
+		nil,
+		"gpt-4o",
+		map[string]any{"session_key": "sk_v1_stream"},
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("ChatStream() error = %v", err)
+	}
+	if out.Content != "ok" {
+		t.Fatalf("Content = %q, want %q", out.Content, "ok")
+	}
+	if want := expectedSessionHeaderValue("sk_v1_stream"); got != want {
+		t.Fatalf("stream session header = %q, want %q", got, want)
 	}
 }

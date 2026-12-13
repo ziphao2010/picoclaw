@@ -378,3 +378,25 @@ func TestMergeAPIKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestExpandMultiKeyModels_PreservesSessionHeader(t *testing.T) {
+	models := []*ModelConfig{
+		{
+			ModelName:     "gateway-model",
+			Model:         "openai/gpt-5.4",
+			APIKeys:       SimpleSecureStrings("key1", "key2"),
+			SessionHeader: "x-opencode-session",
+		},
+	}
+
+	result := expandMultiKeyModels(models)
+
+	if len(result) != 2 {
+		t.Fatalf("expected 2 models, got %d", len(result))
+	}
+	for _, model := range result {
+		if model.SessionHeader != "x-opencode-session" {
+			t.Errorf("model %q SessionHeader = %q, want x-opencode-session", model.ModelName, model.SessionHeader)
+		}
+	}
+}

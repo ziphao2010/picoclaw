@@ -32,6 +32,7 @@ func NewHTTPProviderWithMaxTokensFieldAndRequestTimeout(
 	requestTimeoutSeconds int,
 	extraBody map[string]any,
 	customHeaders map[string]string,
+	sessionHeader string,
 ) *HTTPProvider {
 	return httpapi.NewHTTPProviderWithMaxTokensFieldAndRequestTimeout(
 		apiKey,
@@ -42,5 +43,6 @@ func NewHTTPProviderWithMaxTokensFieldAndRequestTimeout(
 		requestTimeoutSeconds,
 		extraBody,
 		customHeaders,
+		sessionHeader,
 	)
 }

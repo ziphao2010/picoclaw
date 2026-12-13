@@ -400,6 +400,14 @@ func spawnSubTurn(
 
 	// Create child turnState using the new API
 	childTS := newTurnState(&agent, opts, scope)
+	// The child keeps its own session key for history/storage isolation, but its
+	// provider requests still belong to the parent conversation. Inheriting the
+	// parent's header key (recursively, for nested subturns) keeps one prompt
+	// cache bucket per real conversation.
+	childTS.headerSessionKey = parentTS.headerSessionKey
+	if childTS.headerSessionKey == "" {
+		childTS.headerSessionKey = parentTS.sessionKey
+	}
 
 	// Set SubTurn-specific fields
 	childTS.cancelFunc = cancel

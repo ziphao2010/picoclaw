@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/sipeed/picoclaw/pkg/providers/common"
 	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 )
 
@@ -33,6 +34,12 @@ type LLMProvider interface {
 	) (*LLMResponse, error)
 	GetDefaultModel() string
 }
+
+// OptionSessionKey is the LLM call option carrying the conversation session
+// key. Providers that need a stable per-conversation request identity read it
+// from the options map on every call instead of keeping state on the provider,
+// which is shared by concurrent sessions.
+const OptionSessionKey = common.OptionSessionKey
 
 type StatefulProvider interface {
 	LLMProvider

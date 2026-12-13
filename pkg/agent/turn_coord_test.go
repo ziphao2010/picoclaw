@@ -1128,3 +1128,207 @@ func TestTurnState_SkillContextSnapshotsTrackLatestSuccessfulPath(t *testing.T) 
 		t.Fatalf("snapshots[1] = %+v, want sequence=2 trigger=%q", snapshots[1], skillContextTriggerContextRetryRebuild)
 	}
 }
+
+// =============================================================================
+// Per-conversation session key in LLM options
+// =============================================================================
+
+// capturingOptionsProvider records the options passed to each Chat call.
+type capturingOptionsProvider struct {
+	mu       sync.Mutex
+	callOpts []map[string]any
+}
+
+func (p *capturingOptionsProvider) Chat(
+	ctx context.Context,
+	messages []providers.Message,
+	tools []providers.ToolDefinition,
+	model string,
+	opts map[string]any,
+) (*providers.LLMResponse, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	cloned := make(map[string]any, len(opts))
+	for k, v := range opts {
+		cloned[k] = v
+	}
+	p.callOpts = append(p.callOpts, cloned)
+	return &providers.LLMResponse{Content: "ok", FinishReason: "stop"}, nil
+}
+
+func (p *capturingOptionsProvider) GetDefaultModel() string {
+	return "capture-model"
+}
+
+func (p *capturingOptionsProvider) optionsAt(index int) map[string]any {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if index < 0 || index >= len(p.callOpts) {
+		return nil
+	}
+	return p.callOpts[index]
+}
+
+func (p *capturingOptionsProvider) callCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.callOpts)
+}
+
+func TestRunTurn_LLMOptionsCarrySessionKey(t *testing.T) {
+	provider := &capturingOptionsProvider{}
+	al, agent, cleanup := newTurnCoordTestLoop(t, provider)
+	defer cleanup()
+
+	pipeline := NewPipeline(al)
+	opts := makeTestProcessOpts("agent:main:telegram:direct:42")
+	normalizeProcessOptionsInPlace(&opts)
+	ts := newTurnState(agent, opts, turnEventScope{
+		turnID:  "turn-session-key",
+		context: newTurnContext(nil, nil, nil),
+	})
+
+	if _, err := al.runTurn(context.Background(), ts, pipeline); err != nil {
+		t.Fatalf("runTurn failed: %v", err)
+	}
+	if provider.callCount() == 0 {
+		t.Fatal("expected at least one LLM call")
+	}
+
+	got, ok := provider.optionsAt(0)[providers.OptionSessionKey].(string)
+	if !ok {
+		t.Fatalf("options[%q] missing or not a string: %v", providers.OptionSessionKey, provider.optionsAt(0))
+	}
+	if got != ts.sessionKey {
+		t.Fatalf("options[%q] = %q, want %q", providers.OptionSessionKey, got, ts.sessionKey)
+	}
+	if got == "" {
+		t.Fatal("expected a non-empty session key for a normal conversation")
+	}
+}
+
+func TestWithSessionKey(t *testing.T) {
+	t.Run("nil map", func(t *testing.T) {
+		got := withSessionKey(nil, "session-a")
+		if got == nil {
+			t.Fatal("withSessionKey(nil) = nil, want a new map")
+		}
+		if value, ok := got[providers.OptionSessionKey].(string); !ok || value != "session-a" {
+			t.Fatalf("options[%q] = %v, want session-a", providers.OptionSessionKey, got[providers.OptionSessionKey])
+		}
+	})
+
+	t.Run("existing map keeps other keys", func(t *testing.T) {
+		opts := map[string]any{"max_tokens": 128}
+		got := withSessionKey(opts, "session-b")
+		if got[providers.OptionSessionKey] != "session-b" {
+			t.Fatalf("options[%q] = %v, want session-b", providers.OptionSessionKey, got[providers.OptionSessionKey])
+		}
+		if got["max_tokens"] != 128 {
+			t.Fatalf("options[max_tokens] = %v, want 128", got["max_tokens"])
+		}
+	})
+
+	t.Run("replacement map from hook", func(t *testing.T) {
+		// A BeforeLLM hook may return a brand-new options map without the key.
+		hookOpts := map[string]any{"hook_marker": true}
+		got := withSessionKey(hookOpts, "session-c")
+		if got[providers.OptionSessionKey] != "session-c" {
+			t.Fatalf("options[%q] = %v, want session-c", providers.OptionSessionKey, got[providers.OptionSessionKey])
+		}
+		if got["hook_marker"] != true {
+			t.Fatalf("options[hook_marker] = %v, want true", got["hook_marker"])
+		}
+	})
+}
+
+// optionsDroppingHook replaces the whole LLM options map, mimicking a hook
+// that rebuilds options without preserving the agent's injected values.
+type optionsDroppingHook struct{}
+
+func (h *optionsDroppingHook) BeforeLLM(
+	ctx context.Context,
+	req *LLMHookRequest,
+) (*LLMHookRequest, HookDecision, error) {
+	next := req.Clone()
+	next.Options = map[string]any{"hook_marker": true}
+	return next, HookDecision{Action: HookActionModify}, nil
+}
+
+func (h *optionsDroppingHook) AfterLLM(
+	ctx context.Context,
+	resp *LLMHookResponse,
+) (*LLMHookResponse, HookDecision, error) {
+	return resp, HookDecision{Action: HookActionContinue}, nil
+}
+
+func TestRunTurn_SessionKeyRestoredAfterBeforeLLMHookReplacesOptions(t *testing.T) {
+	provider := &capturingOptionsProvider{}
+	al, agent, cleanup := newTurnCoordTestLoop(t, provider)
+	defer cleanup()
+
+	if err := al.hooks.Mount(NamedHook("test-session-key-restore", &optionsDroppingHook{})); err != nil {
+		t.Fatalf("Mount(hook) failed: %v", err)
+	}
+
+	pipeline := NewPipeline(al)
+	opts := makeTestProcessOpts("session-hooked")
+	normalizeProcessOptionsInPlace(&opts)
+	ts := newTurnState(agent, opts, turnEventScope{
+		turnID:  "turn-session-hooked",
+		context: newTurnContext(nil, nil, nil),
+	})
+
+	if _, err := al.runTurn(context.Background(), ts, pipeline); err != nil {
+		t.Fatalf("runTurn failed: %v", err)
+	}
+	if provider.callCount() == 0 {
+		t.Fatal("expected at least one LLM call")
+	}
+
+	callOpts := provider.optionsAt(0)
+	if callOpts["hook_marker"] != true {
+		t.Fatalf("hook options were not applied: %v", callOpts)
+	}
+	got, ok := callOpts[providers.OptionSessionKey].(string)
+	if !ok || got != ts.sessionKey {
+		t.Fatalf("options[%q] = %v, want %q after hook replacement", providers.OptionSessionKey, callOpts[providers.OptionSessionKey], ts.sessionKey)
+	}
+}
+
+func TestConversationKeyForHeader(t *testing.T) {
+	tests := []struct {
+		name string
+		ts   *turnState
+		want string
+	}{
+		{
+			name: "header key wins over session key",
+			ts:   &turnState{sessionKey: "subturn-123", headerSessionKey: "agent:main:telegram:direct:42"},
+			want: "agent:main:telegram:direct:42",
+		},
+		{
+			name: "falls back to session key",
+			ts:   &turnState{sessionKey: "agent:main:telegram:direct:42"},
+			want: "agent:main:telegram:direct:42",
+		},
+		{
+			name: "empty turn",
+			ts:   &turnState{},
+			want: "",
+		},
+		{
+			name: "nil turn",
+			ts:   nil,
+			want: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := conversationKeyForHeader(tt.ts); got != tt.want {
+				t.Fatalf("conversationKeyForHeader() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

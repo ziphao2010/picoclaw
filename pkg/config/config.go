@@ -807,6 +807,7 @@ type ModelConfig struct {
 	Streaming           ModelStreamingConfig `json:"streaming,omitzero"`              // Opt-in for provider streaming on this model entry
 	ExtraBody           map[string]any       `json:"extra_body,omitempty"`            // Additional fields to inject into request body
 	CustomHeaders       map[string]string    `json:"custom_headers,omitempty"`        // Additional headers to inject into every HTTP request
+	SessionHeader       string               `json:"session_header,omitempty"`        // Request header name for the per-conversation session ID
 
 	APIKeys SecureStrings `json:"api_keys,omitzero" yaml:"api_keys,omitempty"` // API authentication keys (multiple keys for failover)
 
@@ -1817,6 +1818,7 @@ func expandMultiKeyModels(models []*ModelConfig) []*ModelConfig {
 				Streaming:           m.Streaming,
 				ExtraBody:           m.ExtraBody,
 				CustomHeaders:       m.CustomHeaders,
+				SessionHeader:       m.SessionHeader,
 				UserAgent:           m.UserAgent,
 				isVirtual:           true,
 			}
@@ -1842,6 +1844,7 @@ func expandMultiKeyModels(models []*ModelConfig) []*ModelConfig {
 			Streaming:           m.Streaming,
 			ExtraBody:           m.ExtraBody,
 			CustomHeaders:       m.CustomHeaders,
+			SessionHeader:       m.SessionHeader,
 			UserAgent:           m.UserAgent,
 			APIKeys:             SimpleSecureStrings(keys[0]),
 		}

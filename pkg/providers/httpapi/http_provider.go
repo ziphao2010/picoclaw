@@ -24,7 +24,9 @@ func NewHTTPProvider(apiKey, apiBase, proxy string) *HTTPProvider {
 }
 
 func NewHTTPProviderWithMaxTokensField(apiKey, apiBase, proxy, maxTokensField string) *HTTPProvider {
-	return NewHTTPProviderWithMaxTokensFieldAndRequestTimeout(apiKey, apiBase, proxy, maxTokensField, "", 0, nil, nil)
+	return NewHTTPProviderWithMaxTokensFieldAndRequestTimeout(
+		apiKey, apiBase, proxy, maxTokensField, "", 0, nil, nil, "",
+	)
 }
 
 func NewHTTPProviderWithMaxTokensFieldAndRequestTimeout(
@@ -32,6 +34,7 @@ func NewHTTPProviderWithMaxTokensFieldAndRequestTimeout(
 	requestTimeoutSeconds int,
 	extraBody map[string]any,
 	customHeaders map[string]string,
+	sessionHeader string,
 ) *HTTPProvider {
 	return &HTTPProvider{
 		delegate: openai_compat.NewProvider(
@@ -42,6 +45,7 @@ func NewHTTPProviderWithMaxTokensFieldAndRequestTimeout(
 			openai_compat.WithRequestTimeout(time.Duration(requestTimeoutSeconds)*time.Second),
 			openai_compat.WithExtraBody(extraBody),
 			openai_compat.WithCustomHeaders(customHeaders),
+			openai_compat.WithSessionHeader(sessionHeader),
 			openai_compat.WithUserAgent(userAgent),
 		),
 	}

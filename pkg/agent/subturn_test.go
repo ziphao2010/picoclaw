@@ -2328,3 +2328,47 @@ func TestDelegateToolRegistered_MultiAgent(t *testing.T) {
 		}
 	}
 }
+
+func TestSubTurn_LLMOptionsReuseParentConversationKey(t *testing.T) {
+	provider := &capturingOptionsProvider{}
+	al, agent, cleanup := newTurnCoordTestLoop(t, provider)
+	defer cleanup()
+
+	parent := &turnState{
+		ctx:              context.Background(),
+		turnID:           "parent-header",
+		sessionKey:       "agent:main:telegram:direct:42",
+		headerSessionKey: "agent:main:telegram:direct:42",
+		childTurnIDs:     []string{},
+		pendingResults:   make(chan *tools.ToolResult, 10),
+		session:          &ephemeralSessionStore{},
+		agent:            agent,
+	}
+
+	if _, err := spawnSubTurn(context.Background(), al, parent, SubTurnConfig{
+		Model: "gpt-4o-mini",
+		Tools: []tools.Tool{},
+	}); err != nil {
+		t.Fatalf("spawnSubTurn failed: %v", err)
+	}
+	if provider.callCount() == 0 {
+		t.Fatal("expected the sub-turn to call the provider")
+	}
+	if len(parent.childTurnIDs) != 1 {
+		t.Fatalf("len(childTurnIDs) = %d, want 1", len(parent.childTurnIDs))
+	}
+	childID := parent.childTurnIDs[0]
+
+	for i := 0; i < provider.callCount(); i++ {
+		got, ok := provider.optionsAt(i)[providers.OptionSessionKey].(string)
+		if !ok {
+			t.Fatalf("call %d options[%q] missing or not a string", i, providers.OptionSessionKey)
+		}
+		if got != "agent:main:telegram:direct:42" {
+			t.Fatalf("call %d options[%q] = %q, want the parent conversation key", i, providers.OptionSessionKey, got)
+		}
+		if got == childID {
+			t.Fatalf("call %d options[%q] = child ID %q, want the parent conversation key", i, providers.OptionSessionKey, childID)
+		}
+	}
+}

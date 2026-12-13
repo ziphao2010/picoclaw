@@ -69,9 +69,10 @@ func (p *Pipeline) CallLLM(
 	}
 
 	exec.llmOpts = map[string]any{
-		"max_tokens":       ts.agent.MaxTokens,
-		"temperature":      ts.agent.Temperature,
-		"prompt_cache_key": ts.agent.ID,
+		"max_tokens":               ts.agent.MaxTokens,
+		"temperature":              ts.agent.Temperature,
+		"prompt_cache_key":         ts.agent.ID,
+		providers.OptionSessionKey: conversationKeyForHeader(ts),
 	}
 	if exec.useNativeSearch {
 		exec.llmOpts["native_search"] = true
@@ -118,6 +119,9 @@ func (p *Pipeline) CallLLM(
 			return ControlBreak, nil
 		}
 	}
+	// The BeforeLLM hook may replace the whole options map; the session key must
+	// survive so providers can derive the per-conversation request header.
+	exec.llmOpts = withSessionKey(exec.llmOpts, conversationKeyForHeader(ts))
 	exec.useNativeSearch = webSearchEnabled && al.cfg.Tools.Web.PreferNative &&
 		func() bool {
 			if ns, ok := exec.activeProvider.(providers.NativeSearchCapable); ok {
@@ -913,4 +917,29 @@ func planLLMRetry(err error, retry, maxRetries, backoffSecs int) llmRetryPlan {
 		plan.Retry = true
 	}
 	return plan
+}
+
+// conversationKeyForHeader returns the key that identifies this turn's
+// conversation to the provider. Subturns keep their own session key for
+// history isolation, but they report the parent conversation so a single
+// conversation keeps one session header value and one prompt cache bucket.
+func conversationKeyForHeader(ts *turnState) string {
+	if ts == nil {
+		return ""
+	}
+	if ts.headerSessionKey != "" {
+		return ts.headerSessionKey
+	}
+	return ts.sessionKey
+}
+
+// withSessionKey ensures the LLM call options carry the conversation session
+// key. Hooks may hand back a fresh options map (or nil), so callers invoke this
+// after BeforeLLM rather than only when building the initial options.
+func withSessionKey(opts map[string]any, sessionKey string) map[string]any {
+	if opts == nil {
+		opts = make(map[string]any)
+	}
+	opts[providers.OptionSessionKey] = sessionKey
+	return opts
 }

@@ -104,6 +104,14 @@
       "model": "openai/gpt-5.4",
       "api_keys": ["sk-key2"],
       "api_base": "https://api2.example.com/v1"
+    },
+    {
+      "_comment": "Optional: set session_header to make every request carry a stable per-conversation ID (ses_ + SHA-256 of the session key).",
+      "model_name": "gateway-with-session-header",
+      "model": "openai/gpt-5.4",
+      "api_keys": ["sk-your-gateway-key"],
+      "api_base": "https://your-gateway.example.com/v1",
+      "session_header": "x-opencode-session"
     }
   ],
   "channel_list": {

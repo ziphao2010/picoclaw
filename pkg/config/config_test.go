@@ -3270,3 +3270,42 @@ func testChannelsConfigWithTokens() ChannelsConfig {
 	}
 	return channels
 }
+
+func TestLoadConfig_ModelSessionHeader(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	raw := `{
+		"version": 3,
+		"model_list": [
+			{
+				"model_name": "gateway",
+				"model": "openai/gpt-5.4",
+				"api_keys": ["sk-test"],
+				"session_header": "x-opencode-session"
+			},
+			{
+				"model_name": "plain",
+				"model": "openai/gpt-5.4",
+				"api_keys": ["sk-test"]
+			}
+		]
+	}`
+	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
+		t.Fatalf("WriteFile(configPath): %v", err)
+	}
+
+	cfg, err := LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig() error: %v", err)
+	}
+
+	if len(cfg.ModelList) != 2 {
+		t.Fatalf("len(ModelList) = %d, want 2", len(cfg.ModelList))
+	}
+	if got := cfg.ModelList[0].SessionHeader; got != "x-opencode-session" {
+		t.Errorf("SessionHeader = %q, want x-opencode-session", got)
+	}
+	if got := cfg.ModelList[1].SessionHeader; got != "" {
+		t.Errorf("SessionHeader without the field = %q, want empty", got)
+	}
+}

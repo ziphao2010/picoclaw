@@ -449,10 +449,15 @@ func (al *AgentLoop) askSideQuestion(
 	activeCandidates, activeModel, usedLight := al.selectCandidates(agent, question, messages)
 	selectedModelName := sideQuestionModelName(agent, usedLight)
 
+	sessionKey := ""
+	if opts != nil {
+		sessionKey = opts.SessionKey
+	}
 	llmOpts := map[string]any{
-		"max_tokens":       agent.MaxTokens,
-		"temperature":      agent.Temperature,
-		"prompt_cache_key": agent.ID + ":btw",
+		"max_tokens":               agent.MaxTokens,
+		"temperature":              agent.Temperature,
+		"prompt_cache_key":         agent.ID + ":btw",
+		providers.OptionSessionKey: sessionKey,
 	}
 
 	hookModelChanged := false
@@ -521,6 +526,9 @@ func (al *AgentLoop) askSideQuestion(
 				messages = llmReq.Messages
 				llmOpts = llmReq.Options
 				delete(llmOpts, "native_search")
+				// The hook may have replaced the options map; the side question
+				// still belongs to this conversation, so restore its session key.
+				llmOpts = withSessionKey(llmOpts, sessionKey)
 			}
 		case HookActionAbortTurn:
 			reason := decision.Reason
