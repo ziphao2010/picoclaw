@@ -71,4 +71,15 @@ type Runtime struct {
 	ClearHistory   func() error
 	ReloadConfig   func() error
 	StopActiveTurn func() (StopResult, error)
+
+	// ConfigRead reads one config path. Secret paths are reported as masked
+	// unless showSecret is true.
+	ConfigRead func(keyPath string, showSecret bool) (value any, found bool, masked bool, err error)
+	// ConfigWrite writes one config value and returns a user-facing note about
+	// when the change takes effect.
+	ConfigWrite func(keyPath string, value any) (note string, err error)
+	// ConfigUnset removes one config value and returns a user-facing note.
+	ConfigUnset func(keyPath string) (note string, err error)
+	// Restart schedules a delayed restart decoupled from the current process.
+	Restart func() error
 }

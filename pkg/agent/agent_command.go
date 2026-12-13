@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
+	goruntime "runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/commands"
@@ -290,6 +293,31 @@ func (al *AgentLoop) buildCommandsRuntime(
 		}
 		return al.reloadFunc()
 	}
+	rt.ConfigRead = func(keyPath string, showSecret bool) (any, bool, bool, error) {
+		configPath := strings.TrimSpace(al.configPath)
+		if configPath == "" {
+			return nil, false, false, fmt.Errorf("未找到配置文件路径")
+		}
+		if config.IsSecretConfigPath(keyPath) {
+			value, found, err := config.GetSecretValue(configPath, keyPath)
+			if err != nil || !found {
+				return nil, found, false, err
+			}
+			if !showSecret {
+				return nil, true, true, nil
+			}
+			return value, true, false, nil
+		}
+		value, found, err := config.GetValueFromFile(configPath, keyPath)
+		return value, found, false, err
+	}
+	rt.ConfigWrite = func(keyPath string, value any) (string, error) {
+		return al.applyConfigCommandChange(opts, keyPath, value, true)
+	}
+	rt.ConfigUnset = func(keyPath string) (string, error) {
+		return al.applyConfigCommandChange(opts, keyPath, nil, false)
+	}
+	rt.Restart = restartLauncherViaSystemd
 	if agent != nil {
 		if agent.ContextBuilder != nil {
 			rt.ListSkillNames = agent.ContextBuilder.ListSkillNames
@@ -575,4 +603,137 @@ func (al *AgentLoop) clearPendingSkills(sessionKey string) {
 		return
 	}
 	al.pendingSkills.Delete(sessionKey)
+}
+
+// applyConfigCommandChange serializes config file writes and reports when the
+// change takes effect. Secret values are never written to the audit log.
+func (al *AgentLoop) applyConfigCommandChange(
+	opts *processOptions,
+	keyPath string,
+	value any,
+	set bool,
+) (string, error) {
+	configPath := strings.TrimSpace(al.configPath)
+	if configPath == "" {
+		return "", fmt.Errorf("未找到配置文件路径")
+	}
+
+	al.configSaveMu.Lock()
+	defer al.configSaveMu.Unlock()
+
+	if set {
+		if config.IsSecretConfigPath(keyPath) {
+			secret, ok := value.(string)
+			if !ok {
+				return "", fmt.Errorf("密钥值必须是字符串")
+			}
+			if err := config.SetSecretValue(configPath, keyPath, secret); err != nil {
+				return "", err
+			}
+		} else if err := config.SetValueInFile(configPath, keyPath, value); err != nil {
+			return "", err
+		}
+	} else {
+		if config.IsSecretConfigPath(keyPath) {
+			if err := config.UnsetSecretValue(configPath, keyPath); err != nil {
+				return "", err
+			}
+		} else if err := config.UnsetValueInFile(configPath, keyPath); err != nil {
+			return "", err
+		}
+	}
+
+	action := "unset"
+	if set {
+		action = "set"
+	}
+	sender, channel := "", ""
+	if opts != nil {
+		sender = opts.SenderID
+		channel = opts.Channel
+	}
+	logger.InfoCF("commands", "Config changed via chat command", map[string]any{
+		"sender":  sender,
+		"channel": channel,
+		"path":    keyPath,
+		"action":  action,
+	})
+
+	return al.configCommandNote(keyPath), nil
+}
+
+// configCommandNote describes whether a saved change needs a restart. The
+// reload callback re-reads config.json and restarts gateway-managed services,
+// but it cannot rebind the gateway listener or toggle its watcher.
+func (al *AgentLoop) configCommandNote(keyPath string) string {
+	if configPathRequiresRestart(keyPath) {
+		return "已保存；需要发送 /restart 重启后生效"
+	}
+	if al.reloadFunc == nil {
+		return "已保存；重启后生效"
+	}
+	// Reload asynchronously so the reply goes out first: a reload restarts
+	// channels, and running it inline can delay or drop the very message that
+	// reports this change.
+	reload := al.reloadFunc
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		if err := reload(); err != nil {
+			logger.WarnCF("commands", "Config reload after chat command failed", map[string]any{
+				"path":  keyPath,
+				"error": err.Error(),
+			})
+		}
+	}()
+	return "已保存并热重载（稍后生效）"
+}
+
+func configPathRequiresRestart(keyPath string) bool {
+	for _, prefix := range []string{"gateway.host", "gateway.port", "gateway.hot_reload"} {
+		if keyPath == prefix ||
+			strings.HasPrefix(keyPath, prefix+".") ||
+			strings.HasPrefix(keyPath, prefix+"[") {
+			return true
+		}
+	}
+	return false
+}
+
+// restartLauncherViaSystemd schedules a launcher restart through a transient
+// systemd timer so the restart survives this process being stopped.
+func restartLauncherViaSystemd() error {
+	if goruntime.GOOS != "linux" {
+		return fmt.Errorf("当前平台不支持自动重启（仅 Linux + systemd 可用）")
+	}
+	if _, err := exec.LookPath("systemd-run"); err != nil {
+		return fmt.Errorf("找不到 systemd-run：%w", err)
+	}
+
+	unit := fmt.Sprintf("picoclaw-restart-cmd-%d", time.Now().Unix())
+	cmd := exec.Command(
+		"systemd-run",
+		"--on-active=2",
+		"--timer-property=AccuracySec=100ms",
+		"--unit="+unit,
+		"--collect",
+		"systemctl", "restart", "picoclaw-launcher",
+	)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		summary := strings.TrimSpace(string(output))
+		if summary == "" {
+			return fmt.Errorf("执行 systemd-run 失败：%w", err)
+		}
+		return fmt.Errorf("执行 systemd-run 失败：%v（%s）", err, truncateCommandOutput(summary))
+	}
+	return nil
+}
+
+func truncateCommandOutput(text string) string {
+	const maxRunes = 200
+	runes := []rune(text)
+	if len(runes) <= maxRunes {
+		return text
+	}
+	return string(runes[:maxRunes]) + "…"
 }
