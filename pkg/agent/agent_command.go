@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -306,19 +307,7 @@ func (al *AgentLoop) buildCommandsRuntime(
 			modelMu.RUnlock()
 			// Mirror the lookup in SwitchModel: every model_list alias is
 			// switchable, so every alias is listed.
-			names := make([]string, 0, len(cfg.ModelList))
-			seen := make(map[string]struct{}, len(cfg.ModelList))
-			for _, modelCfg := range cfg.ModelList {
-				if modelCfg == nil || modelCfg.ModelName == "" {
-					continue
-				}
-				if _, ok := seen[modelCfg.ModelName]; ok {
-					continue
-				}
-				seen[modelCfg.ModelName] = struct{}{}
-				names = append(names, modelCfg.ModelName)
-			}
-			return current, names
+			return current, configuredModelAliases(cfg)
 		}
 		rt.SwitchModel = func(value string) (string, error) {
 			value = strings.TrimSpace(value)
@@ -418,7 +407,14 @@ func (al *AgentLoop) buildCommandsRuntime(
 		}
 
 		rt.AskSideQuestion = func(ctx context.Context, question string) (string, error) {
-			return al.askSideQuestion(ctx, agent, opts, question)
+			answer, err := al.askSideQuestion(ctx, agent, opts, question)
+			var unavailable *modelUnavailableError
+			if errors.As(err, &unavailable) {
+				// /btw replies print err.Error() directly, so hand back the
+				// formatted user-facing hint instead of the raw provider text.
+				return "", errors.New(formatModelUnavailableError(unavailable))
+			}
+			return answer, err
 		}
 
 		rt.GetContextStats = func() *commands.ContextStats {

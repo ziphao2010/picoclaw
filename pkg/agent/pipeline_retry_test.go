@@ -147,8 +147,7 @@ func TestCallLLM_ConnectivityErrorProducesOfflineHint(t *testing.T) {
 	for _, want := range []string{
 		"模型「test-model」连不上",
 		"连接被拒绝",
-		"/list models",
-		"/switch model to <名称>",
+		"当前没有其它已配置的模型可切换（可用 /list models 查看）",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("offline hint missing %q: %q", want, got)

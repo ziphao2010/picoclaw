@@ -515,7 +515,12 @@ func (p *Pipeline) CallLLM(
 		if strings.TrimSpace(modelName) == "" {
 			modelName = exec.llmModel
 		}
-		return ControlBreak, wrapLLMCallError(err, modelName, modelEndpointHostPort(exec.activeModelConfig))
+		return ControlBreak, wrapLLMCallError(
+			err,
+			modelName,
+			modelEndpointHostPort(exec.activeModelConfig),
+			switchableModelAliases(al.GetConfig(), modelName),
+		)
 	}
 
 	// AfterLLM hook

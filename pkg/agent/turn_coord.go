@@ -599,7 +599,18 @@ func (al *AgentLoop) askSideQuestion(
 		resp, err = callSideLLM(messagesWithoutMedia)
 	}
 	if err != nil {
-		return "", err
+		endpoint := ""
+		if len(activeCandidates) > 0 {
+			if modelCfg, cfgErr := al.sideQuestionModelConfig(agent, selectedModelName, activeCandidates[0]); cfgErr == nil {
+				endpoint = modelEndpointHostPort(modelCfg)
+			}
+		}
+		return "", wrapLLMCallError(
+			err,
+			selectedModelName,
+			endpoint,
+			switchableModelAliases(al.GetConfig(), selectedModelName),
+		)
 	}
 	if resp == nil {
 		return "", nil

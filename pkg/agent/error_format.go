@@ -12,30 +12,90 @@ import (
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
-// modelUnreachableError carries the model identity and endpoint alongside a
-// connectivity failure so the user-facing reply can name them without parsing
-// the provider error string.
-type modelUnreachableError struct {
-	Model    string
-	Endpoint string
-	Err      error
+// modelUnavailableError carries the model identity, failure category and the
+// other configured models alongside a failed LLM call so the user-facing reply
+// can name them without parsing the provider error string.
+type modelUnavailableError struct {
+	Model        string
+	Endpoint     string
+	Category     providers.FailoverReason
+	Reason       string
+	Alternatives []string
+	Err          error
 }
 
-func (e *modelUnreachableError) Error() string { return e.Err.Error() }
+// modelUnreachableError is a compatibility alias for the connectivity-specific
+// name this error used before it covered every failure category.
+type modelUnreachableError = modelUnavailableError
 
-func (e *modelUnreachableError) Unwrap() error { return e.Err }
+func (e *modelUnavailableError) Error() string { return e.Err.Error() }
+
+func (e *modelUnavailableError) Unwrap() error { return e.Err }
 
 // wrapLLMCallError keeps the upstream "LLM call failed after retries" message
-// and, for connectivity failures, tags the error with the model and endpoint.
-func wrapLLMCallError(err error, modelName, endpoint string) error {
+// and tags the error with the model, endpoint, failure category and the other
+// configured models the user can switch to.
+func wrapLLMCallError(err error, modelName, endpoint string, alternatives []string) error {
 	wrapped := fmt.Errorf("LLM call failed after retries: %w", err)
-	if !providers.IsConnectivityError(err) {
-		return wrapped
+	category := classifyModelFailure(err)
+	return &modelUnavailableError{
+		Model:        strings.TrimSpace(modelName),
+		Endpoint:     strings.TrimSpace(endpoint),
+		Category:     category,
+		Reason:       modelFailureReason(category),
+		Alternatives: append([]string(nil), alternatives...),
+		Err:          wrapped,
 	}
-	return &modelUnreachableError{
-		Model:    strings.TrimSpace(modelName),
-		Endpoint: strings.TrimSpace(endpoint),
-		Err:      wrapped,
+}
+
+// classifyModelFailure maps an LLM call error to a failure category. Dial-stage
+// connectivity failures keep their dedicated wording; everything else goes
+// through the provider classifier.
+func classifyModelFailure(err error) providers.FailoverReason {
+	if providers.IsConnectivityError(err) {
+		return providers.FailoverNetwork
+	}
+	failover := providers.ClassifyError(err, "", "")
+	if failover == nil {
+		return providers.FailoverUnknown
+	}
+	switch failover.Reason {
+	case providers.FailoverAuth,
+		providers.FailoverBilling,
+		providers.FailoverRateLimit,
+		providers.FailoverTimeout,
+		providers.FailoverOverloaded,
+		providers.FailoverFormat,
+		providers.FailoverContextOverflow,
+		providers.FailoverNetwork:
+		return failover.Reason
+	}
+	return providers.FailoverUnknown
+}
+
+// modelFailureReason returns the short Chinese reason shown to the user for a
+// failure category. Connectivity failures only carry "连不上" here because the
+// endpoint and underlying cause are composed in formatModelUnavailableError.
+func modelFailureReason(category providers.FailoverReason) string {
+	switch category {
+	case providers.FailoverNetwork:
+		return "连不上"
+	case providers.FailoverAuth:
+		return "鉴权失败（API key 无效或已过期）"
+	case providers.FailoverBilling:
+		return "额度或余额已用完"
+	case providers.FailoverRateLimit:
+		return "请求过于频繁，或额度窗口已用完"
+	case providers.FailoverTimeout:
+		return "请求超时"
+	case providers.FailoverOverloaded:
+		return "服务端过载或暂不可用"
+	case providers.FailoverFormat:
+		return "请求被拒绝（参数或格式不被接受）"
+	case providers.FailoverContextOverflow:
+		return "对话内容超出该模型上限"
+	default:
+		return "调用失败"
 	}
 }
 
@@ -71,6 +131,14 @@ func formatProcessingError(err error) string {
 		return ""
 	}
 
+	// LLM failures are already described in Chinese with switch hints. Check
+	// them before the generic auth classifier so provider 401s do not fall
+	// back to the English auth hint.
+	var unavailable *modelUnavailableError
+	if errors.As(err, &unavailable) {
+		return formatModelUnavailableError(unavailable)
+	}
+
 	if kind, ok := providers.ClassifyAuthError(err); ok {
 		return fmt.Sprintf(
 			"Error processing message: %s\n\nOriginal error:\n%s",
@@ -79,33 +147,94 @@ func formatProcessingError(err error) string {
 		)
 	}
 
-	var unreachable *modelUnreachableError
-	if errors.As(err, &unreachable) {
-		return formatModelUnreachableError(unreachable)
-	}
-
 	return fmt.Sprintf("Error processing message: %v", err)
 }
 
-func formatModelUnreachableError(err *modelUnreachableError) string {
+func formatModelUnavailableError(err *modelUnavailableError) string {
 	modelName := strings.TrimSpace(err.Model)
 	if modelName == "" {
 		modelName = "当前模型"
 	}
-	endpoint := strings.TrimSpace(err.Endpoint)
-	if endpoint == "" {
-		endpoint = "端点未知"
+
+	var b strings.Builder
+	if err.Category == providers.FailoverNetwork {
+		endpoint := strings.TrimSpace(err.Endpoint)
+		if endpoint == "" {
+			endpoint = "端点未知"
+		}
+		fmt.Fprintf(
+			&b,
+			"⚠️ 模型「%s」连不上（%s：%s），当前网络可能访问不到它。\n",
+			modelName,
+			endpoint,
+			connectivityFailureReason(err.Err),
+		)
+	} else {
+		reason := strings.TrimSpace(err.Reason)
+		if reason == "" {
+			reason = modelFailureReason(err.Category)
+		}
+		fmt.Fprintf(&b, "⚠️ 模型「%s」暂时不可用：%s。\n", modelName, reason)
 	}
 
-	return fmt.Sprintf(
-		"⚠️ 模型「%s」连不上（%s：%s），当前网络可能访问不到它。\n"+
-			"可用指令：\n"+
-			"/list models —— 查看已配置的模型\n"+
-			"/switch model to <名称> —— 切换到其他模型（会保存为默认，重启后仍生效）",
-		modelName,
-		endpoint,
-		connectivityFailureReason(err.Err),
-	)
+	b.WriteString(formatSwitchableModelsHint(err.Alternatives))
+
+	if err.Category == providers.FailoverFormat || err.Category == providers.FailoverUnknown {
+		if summary := singleLineErrorSummary(err.Err); summary != "" {
+			b.WriteString("\n错误详情：")
+			b.WriteString(summary)
+		}
+	}
+	return b.String()
+}
+
+// formatSwitchableModelsHint lists the other configured models and the command
+// that switches to them.
+func formatSwitchableModelsHint(alternatives []string) string {
+	names := make([]string, 0, len(alternatives))
+	for _, name := range alternatives {
+		if name = strings.TrimSpace(name); name != "" {
+			names = append(names, name)
+		}
+	}
+
+	switch len(names) {
+	case 0:
+		return "当前没有其它已配置的模型可切换（可用 /list models 查看）"
+	case 1:
+		return fmt.Sprintf(
+			"可切换的模型：%s\n发送 /switch model to %s 即可切换",
+			names[0],
+			names[0],
+		)
+	default:
+		return fmt.Sprintf(
+			"可切换的模型：%s\n发送 /switch model to <名称> 即可切换",
+			strings.Join(names, "、"),
+		)
+	}
+}
+
+// modelErrorSummaryLimit bounds the raw error excerpt shown for format and
+// unknown failures so a provider JSON body never floods the chat.
+const modelErrorSummaryLimit = 120
+
+// singleLineErrorSummary compresses an error into one short line: whitespace
+// runs collapse to single spaces, the retry wrapper prefix is dropped, and the
+// text is truncated to modelErrorSummaryLimit runes.
+func singleLineErrorSummary(err error) string {
+	if err == nil {
+		return ""
+	}
+	text := strings.Join(strings.Fields(err.Error()), " ")
+	text = strings.TrimSpace(strings.TrimPrefix(text, "LLM call failed after retries:"))
+	text = strings.TrimSpace(text)
+
+	runes := []rune(text)
+	if len(runes) > modelErrorSummaryLimit {
+		return string(runes[:modelErrorSummaryLimit]) + "…"
+	}
+	return text
 }
 
 // connectivityFailureReason maps a connectivity error chain to a short Chinese
