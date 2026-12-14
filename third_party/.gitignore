@@ -1,0 +1,10 @@
+# Keep only the vendored BotGo session sources visible to Git.
+!/botgo-fork2/sessions/
+/botgo-fork2/sessions/*
+!/botgo-fork2/sessions/local/
+!/botgo-fork2/sessions/manager/
+/botgo-fork2/sessions/local/*
+/botgo-fork2/sessions/manager/*
+!/botgo-fork2/sessions/local/local.go
+!/botgo-fork2/sessions/manager/manager.go
+!/botgo-fork2/sessions/manager/manager_test.go
