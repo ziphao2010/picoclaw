@@ -292,9 +292,9 @@ model_list:
 
 The provider supports tool calls and streaming. Requests default to `store=false`. The example enables streaming for the model. To stream responses, also set `settings.streaming.enabled` to `true` on the active channel.
 
-In the model editor, **Test Connection** checks reachability. **Verify Generation** sends one short request that may incur a charge. When adding a model from the CLI, specify `--type openai-responses`.
+In the model editor, **Test Connection** fetches the endpoint's model list and requires it to include the configured model ID; it does not send a generation request. **Verify Generation** sends one short request that may incur a charge. When adding a model from the CLI, specify `--type openai-responses`.
 
-For tool calls, the gateway must accept `include: ["reasoning.encrypted_content"]`. PicoClaw replays encrypted reasoning with tool results in memory and omits it from saved history. With `thinking_level` set to `off`, PicoClaw omits `reasoning.effort`. The endpoint may still reason and bill for tokens at its default effort.
+For tool calls, the gateway must accept `include: ["reasoning.encrypted_content"]`. PicoClaw replays encrypted reasoning with tool results in memory and omits it from saved history. With `thinking_level` set to `off`, PicoClaw omits the reasoning effort it would add automatically. An explicit `reasoning` field in `extra_body` is still sent, since `extra_body` is merged last. The endpoint may still reason and bill for tokens at its default effort.
 
 **NEAR AI Cloud**
 

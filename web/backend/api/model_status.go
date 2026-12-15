@@ -582,6 +582,42 @@ func probeOllamaModel(apiBase, modelID string) bool {
 }
 
 func probeOpenAICompatibleModel(apiBase, modelID, apiKey string) bool {
+	return probeOpenAICompatibleEndpoint(apiBase, modelID, apiKey, nil, nil)
+}
+
+// probeOpenAICompatibleModelForConfig also uses the model's proxy and custom
+// headers so manual connection tests match the requests made by the provider.
+func probeOpenAICompatibleModelForConfig(apiBase, modelID string, m *config.ModelConfig) bool {
+	client, err := modelProbeHTTPClient(m.Proxy)
+	if err != nil {
+		return false
+	}
+	return probeOpenAICompatibleEndpoint(apiBase, modelID, m.APIKey(), client, m.CustomHeaders)
+}
+
+func modelProbeHTTPClient(proxy string) (*http.Client, error) {
+	proxy = strings.TrimSpace(proxy)
+	if proxy == "" {
+		return nil, nil
+	}
+	parsed, err := url.Parse(proxy)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return nil, fmt.Errorf("invalid proxy URL")
+	}
+	transport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, fmt.Errorf("unsupported transport")
+	}
+	cloned := transport.Clone()
+	cloned.Proxy = http.ProxyURL(parsed)
+	return &http.Client{Transport: cloned}, nil
+}
+
+func probeOpenAICompatibleEndpoint(
+	apiBase, modelID, apiKey string,
+	client *http.Client,
+	headers map[string]string,
+) bool {
 	if strings.TrimSpace(apiBase) == "" {
 		return false
 	}
@@ -592,7 +628,7 @@ func probeOpenAICompatibleModel(apiBase, modelID, apiKey string) bool {
 		} `json:"data"`
 	}
 	fetchURL := strings.TrimRight(strings.TrimSpace(apiBase), "/") + "/models"
-	if err := getJSON(fetchURL, &respEnvelope, apiKey); err == nil {
+	if err := getJSONWithClient(fetchURL, &respEnvelope, apiKey, client, headers); err == nil {
 		for _, model := range respEnvelope.Data {
 			if strings.EqualFold(strings.TrimSpace(model.ID), modelID) {
 				return true
@@ -604,7 +640,7 @@ func probeOpenAICompatibleModel(apiBase, modelID, apiKey string) bool {
 	var respArray []struct {
 		ID string `json:"id"`
 	}
-	if err := getJSON(fetchURL, &respArray, apiKey); err != nil {
+	if err := getJSONWithClient(fetchURL, &respArray, apiKey, client, headers); err != nil {
 		return false
 	}
 
@@ -617,6 +653,12 @@ func probeOpenAICompatibleModel(apiBase, modelID, apiKey string) bool {
 }
 
 func getJSON(rawURL string, out any, apiKey string) error {
+	return getJSONWithClient(rawURL, out, apiKey, nil, nil)
+}
+
+func getJSONWithClient(
+	rawURL string, out any, apiKey string, client *http.Client, headers map[string]string,
+) error {
 	ctx, cancel := context.WithTimeout(context.Background(), modelProbeTimeout)
 	defer cancel()
 
@@ -627,8 +669,13 @@ func getJSON(rawURL string, out any, apiKey string) error {
 	if apiKey = strings.TrimSpace(apiKey); apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
 
-	client := &http.Client{}
+	if client == nil {
+		client = &http.Client{}
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return err

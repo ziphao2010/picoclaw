@@ -1504,13 +1504,15 @@ func (h *Handler) handleTestInlineModel(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var req struct {
-		Provider         string `json:"provider"`
-		Model            string `json:"model"`
-		APIBase          string `json:"api_base"`
-		APIKey           string `json:"api_key"`
-		AuthMethod       string `json:"auth_method"`
-		ModelIndex       *int   `json:"model_index"`
-		VerifyGeneration bool   `json:"verify_generation"`
+		Provider         string            `json:"provider"`
+		Model            string            `json:"model"`
+		APIBase          string            `json:"api_base"`
+		APIKey           string            `json:"api_key"`
+		AuthMethod       string            `json:"auth_method"`
+		ModelIndex       *int              `json:"model_index"`
+		VerifyGeneration bool              `json:"verify_generation"`
+		Proxy            string            `json:"proxy"`
+		CustomHeaders    map[string]string `json:"custom_headers"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
 		http.Error(w, "Invalid JSON", http.StatusBadRequest)
@@ -1525,6 +1527,12 @@ func (h *Handler) handleTestInlineModel(w http.ResponseWriter, r *http.Request) 
 	}
 	if req.APIKey != "" {
 		m.SetAPIKey(req.APIKey)
+	}
+	if proxy := strings.TrimSpace(req.Proxy); proxy != "" {
+		m.Proxy = proxy
+	}
+	if len(req.CustomHeaders) > 0 {
+		m.CustomHeaders = req.CustomHeaders
 	}
 
 	// When api_key is empty and model_index is provided, fall back to stored credentials.
@@ -1618,7 +1626,7 @@ func probeModelConnectivity(m *config.ModelConfig) bool {
 	case "ollama":
 		return probeOllamaModel(apiBase, modelID)
 	case "vllm", "lmstudio", "gpt4free":
-		return probeOpenAICompatibleModel(apiBase, modelID, m.APIKey())
+		return probeOpenAICompatibleModelForConfig(apiBase, modelID, m)
 	case "github-copilot":
 		return probeTCPService(apiBase)
 	case "claude-cli":
@@ -1629,7 +1637,7 @@ func probeModelConnectivity(m *config.ModelConfig) bool {
 		// For remote providers (OpenAI, Anthropic, Gemini, DeepSeek, etc.),
 		// make a real GET /models request to verify connectivity and credentials.
 		if apiBase != "" {
-			return probeOpenAICompatibleModel(apiBase, modelID, m.APIKey())
+			return probeOpenAICompatibleModelForConfig(apiBase, modelID, m)
 		}
 		return false
 	}

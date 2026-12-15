@@ -302,3 +302,34 @@ func TestRunAdd_RejectsUnsupportedType(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unsupported --type")
 }
+
+func TestRunAdd_ClearsLegacyProtocolFields(t *testing.T) {
+	initTest(t)
+	cfg, err := config.LoadConfig(configPath)
+	require.NoError(t, err)
+	cfg.ModelList = append(cfg.ModelList, &config.ModelConfig{
+		ModelName:           "legacy",
+		Model:               "openai/gpt-4o",
+		APIKeys:             config.SimpleSecureStrings("key"),
+		Enabled:             true,
+		AuthMethod:          "oauth",
+		ExtraBody:           map[string]any{"legacy": true},
+		MaxTokensField:      "max_completion_tokens",
+		ToolSchemaTransform: "simple",
+	})
+	require.NoError(t, config.SaveConfig(configPath, cfg))
+
+	require.NoError(t, runAdd(addOptions{
+		apiBase: "https://example.invalid/v1", apiKey: "key", modelID: "gpt-6.3-astra",
+		alias: "legacy", modelType: "openai-responses", stdout: &bytes.Buffer{},
+	}))
+	cfg, err = config.LoadConfig(configPath)
+	require.NoError(t, err)
+	m := findModelByName(cfg, "legacy")
+	require.NotNil(t, m)
+	assert.Equal(t, "openai-responses", m.Provider)
+	assert.Empty(t, m.AuthMethod)
+	assert.Nil(t, m.ExtraBody)
+	assert.Empty(t, m.MaxTokensField)
+	assert.Empty(t, m.ToolSchemaTransform)
+}

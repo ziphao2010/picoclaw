@@ -11,6 +11,7 @@ import (
 
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 const defaultAliasName = "custom-prefer"
@@ -176,7 +177,7 @@ func upsertModelDefault(apiBase, apiKey, alias, modelID, provider string, stdout
 			continue
 		}
 		if m.ModelName == alias {
-			if m.Provider != "" && m.Provider != provider {
+			if oldProtocol, _ := providers.ExtractProtocol(m); oldProtocol != "" && oldProtocol != provider {
 				// Protocol-specific options do not carry over to another provider.
 				m.ExtraBody = nil
 				m.MaxTokensField = ""

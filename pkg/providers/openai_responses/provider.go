@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -53,8 +54,11 @@ func NewProvider(cfg Config) (*Provider, error) {
 	if base.Scheme != "http" && base.Scheme != "https" {
 		return nil, fmt.Errorf("openai-responses: api_base must use http or https")
 	}
-	if base.User != nil || base.Fragment != "" {
-		return nil, fmt.Errorf("openai-responses: api_base must not carry credentials")
+	if base.User != nil {
+		return nil, fmt.Errorf("openai-responses: api_base must not include credentials")
+	}
+	if base.Fragment != "" {
+		return nil, fmt.Errorf("openai-responses: api_base must not include a fragment")
 	}
 
 	if strings.HasSuffix(strings.TrimRight(base.Path, "/"), "/responses") {
@@ -316,7 +320,7 @@ func (p *Provider) request(
 
 	res, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("openai-responses: %w", err)
+		return nil, p.redactError(fmt.Errorf("openai-responses: %w", err))
 	}
 	if stream {
 		res.Body = common.WithStreamingReadIdleTimeout(res.Body, common.DefaultStreamingReadIdleTimeout)
@@ -330,12 +334,16 @@ func (p *Provider) request(
 	contentType := strings.ToLower(res.Header.Get("Content-Type"))
 	if strings.Contains(contentType, "text/event-stream") ||
 		(stream && !strings.Contains(contentType, "json")) {
-		return readStream(res, onChunk)
+		out, streamErr := readStream(res, onChunk)
+		if streamErr != nil {
+			return nil, p.redactError(streamErr)
+		}
+		return out, nil
 	}
 
 	var result responses.Response
 	if decodeErr := json.NewDecoder(res.Body).Decode(&result); decodeErr != nil {
-		return nil, fmt.Errorf("openai-responses: decoding response: %w", decodeErr)
+		return nil, p.redactError(fmt.Errorf("openai-responses: decoding response: %w", decodeErr))
 	}
 	if result.Status == "" && len(result.Output) == 0 && result.Error.Code == "" &&
 		result.Error.Message == "" {
@@ -345,13 +353,30 @@ func (p *Provider) request(
 	}
 
 	out, err := finish(&result)
-	if err == nil && onChunk != nil {
+	if err != nil {
+		return nil, p.redactError(err)
+	}
+	if onChunk != nil {
 		onChunk(protocoltypes.StreamChunk{
 			Content:          out.Content,
 			ReasoningContent: out.ReasoningContent,
 		})
 	}
-	return out, err
+	return out, nil
+}
+
+// redactError removes the API key from error text returned after a successful
+// HTTP response, where an error payload can echo request credentials.
+func (p *Provider) redactError(err error) error {
+	if err == nil || p.cfg.APIKey == "" {
+		return err
+	}
+	message := err.Error()
+	redacted := strings.ReplaceAll(message, p.cfg.APIKey, "[redacted]")
+	if redacted == message {
+		return err
+	}
+	return errors.New(redacted)
 }
 
 // statusError maps a failed HTTP response to an error without leaking the key.

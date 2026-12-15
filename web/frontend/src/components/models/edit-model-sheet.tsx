@@ -323,6 +323,15 @@ export function EditModelSheet({
     providerOptions,
   )
   const submittedApiBase = getSubmittedAPIBase(form.apiBase)
+  const parsedCustomHeaders = (() => {
+    const trimmed = form.customHeaders.trim()
+    if (!trimmed) return undefined
+    try {
+      return JSON.parse(trimmed) as Record<string, string>
+    } catch {
+      return undefined
+    }
+  })()
 
   const handleSave = async () => {
     if (!model) return
@@ -804,6 +813,8 @@ export function EditModelSheet({
           apiKey: form.apiKey,
           authMethod: effectiveAuthMethod,
           modelIndex: model?.index,
+          proxy: form.proxy.trim() || undefined,
+          customHeaders: parsedCustomHeaders,
         }}
       />
 

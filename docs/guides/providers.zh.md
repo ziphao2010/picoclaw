@@ -225,9 +225,9 @@ model_list:
 
 该协议支持工具调用和流式输出，请求默认设置 `store=false`。示例已启用模型端的流式输出，还需将当前渠道的 `settings.streaming.enabled` 设为 `true`。
 
-编辑模型时，点“测试连接”可检查接口是否可达。点“验证生成”会实际发送一条简短请求，可能产生费用。使用命令行添加模型时，请指定 `--type openai-responses`。
+编辑模型时，点“测试连接”会请求接口的模型列表，并要求其中包含当前模型 ID；它不会发送生成请求。点“验证生成”会实际发送一条简短请求，可能产生费用。使用命令行添加模型时，请指定 `--type openai-responses`。
 
-工具调用需要网关支持 `include: ["reasoning.encrypted_content"]`。加密推理数据仅在内存中随工具结果回传，不写入会话历史。`thinking_level` 设为 `off` 时，PicoClaw 省略 `reasoning.effort`，服务端仍可能按默认设置推理并计费。
+工具调用需要网关支持 `include: ["reasoning.encrypted_content"]`。加密推理数据仅在内存中随工具结果回传，不写入会话历史。`thinking_level` 设为 `off` 时，PicoClaw 省略自动添加的 `reasoning.effort`；若在 `extra_body` 中显式设置了 `reasoning`，仍会发送（`extra_body` 最后合并）。服务端仍可能按默认设置推理并计费。
 
 **火山引擎（Doubao）**
 

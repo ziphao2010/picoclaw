@@ -415,3 +415,23 @@ func TestJSONFallbackRefusalAndOptions(t *testing.T) {
 	assert.Equal(t, "declined", result.String())
 	assert.Equal(t, "declined", out.Content)
 }
+
+func TestErrorMessagesRedactKey(t *testing.T) {
+	stream := newTestProvider(t, events(
+		`{"type":"response.output_text.delta","delta":"partial"}`,
+		`{"type":"error","code":"bad_key","message":"upstream rejected test-key"}`,
+	))
+	_, err := stream.ChatStream(context.Background(), nil, nil, "", nil, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "upstream rejected")
+	assert.NotContains(t, err.Error(), "test-key")
+
+	jsonProvider := newTestProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"error":{"code":"bad_key","message":"rejected test-key"}}`)
+	})
+	_, err = jsonProvider.Chat(context.Background(), nil, nil, "", nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "bad_key")
+	assert.NotContains(t, err.Error(), "test-key")
+}

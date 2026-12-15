@@ -1,5 +1,5 @@
 import { IconLoader2, IconPlugConnected, IconX } from "@tabler/icons-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import {
@@ -25,6 +25,8 @@ export interface TestInlineParams {
   apiKey: string
   authMethod: string
   modelIndex?: number
+  proxy?: string
+  customHeaders?: Record<string, string>
 }
 
 interface TestModelDialogProps {
@@ -49,9 +51,13 @@ export function TestModelDialog({
 }: TestModelDialogProps) {
   const { t } = useTranslation()
   const [pending, setPending] = useState<"probe" | "generate" | null>(null)
+  const [lastAction, setLastAction] = useState<"probe" | "generate">("probe")
   const [result, setResult] = useState<TestResult | null>(null)
+  const requestId = useRef(0)
 
   const handleTest = async (generate = false) => {
+    const id = ++requestId.current
+    setLastAction(generate ? "generate" : "probe")
     setPending(generate ? "generate" : "probe")
     setResult(null)
     try {
@@ -64,6 +70,8 @@ export function TestModelDialog({
           api_key: inlineParams.apiKey || undefined,
           auth_method: inlineParams.authMethod || undefined,
           model_index: inlineParams.modelIndex,
+          proxy: inlineParams.proxy || undefined,
+          custom_headers: inlineParams.customHeaders,
           verify_generation: generate || undefined,
         }
         res = await testModelInline(req)
@@ -72,8 +80,9 @@ export function TestModelDialog({
       } else {
         return
       }
-      setResult(res)
+      if (id === requestId.current) setResult(res)
     } catch (e) {
+      if (id !== requestId.current) return
       setResult({
         success: false,
         latency_ms: 0,
@@ -81,11 +90,13 @@ export function TestModelDialog({
         error: e instanceof Error ? e.message : t("models.test.testFailed"),
       })
     } finally {
-      setPending(null)
+      if (id === requestId.current) setPending(null)
     }
   }
 
   const handleClose = () => {
+    requestId.current += 1
+    setPending(null)
     setResult(null)
     onClose()
   }
@@ -132,7 +143,7 @@ export function TestModelDialog({
               )}
             </div>
 
-            {!result && !pending && (
+            {!pending && (
               <div className="space-y-2">
                 <Button onClick={() => handleTest()} className="w-full">
                   <IconPlugConnected className="size-4" />
@@ -144,10 +155,14 @@ export function TestModelDialog({
                       variant="outline"
                       onClick={() => handleTest(true)}
                       className="w-full"
+                      aria-describedby="verify-generation-hint"
                     >
                       {t("models.test.verifyGeneration")}
                     </Button>
-                    <p className="text-muted-foreground text-xs">
+                    <p
+                      id="verify-generation-hint"
+                      className="text-muted-foreground text-xs"
+                    >
                       {t("models.test.verifyGenerationHint")}
                     </p>
                   </>
@@ -156,7 +171,11 @@ export function TestModelDialog({
             )}
 
             {pending && (
-              <div className="text-muted-foreground flex items-center justify-center gap-2 py-6">
+              <div
+                role="status"
+                aria-live="polite"
+                className="text-muted-foreground flex items-center justify-center gap-2 py-6"
+              >
                 <IconLoader2 className="size-5 animate-spin" />
                 <span>
                   {pending === "generate"
@@ -168,6 +187,8 @@ export function TestModelDialog({
 
             {result && (
               <div
+                role="status"
+                aria-live="polite"
                 className={`rounded-lg p-4 text-sm ${
                   result.success
                     ? "bg-green-500/10 text-green-700 dark:text-green-400"
@@ -205,7 +226,10 @@ export function TestModelDialog({
             {t("common.cancel")}
           </Button>
           {result && (
-            <Button variant="outline" onClick={() => handleTest()}>
+            <Button
+              variant="outline"
+              onClick={() => handleTest(lastAction === "generate")}
+            >
               {t("models.test.testAgain")}
             </Button>
           )}

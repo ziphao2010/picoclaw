@@ -174,6 +174,8 @@ export interface TestModelInlineRequest {
   api_key?: string
   auth_method?: string
   model_index?: number
+  proxy?: string
+  custom_headers?: Record<string, string>
   verify_generation?: boolean
 }
 

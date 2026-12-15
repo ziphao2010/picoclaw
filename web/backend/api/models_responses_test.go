@@ -178,3 +178,76 @@ func TestVerifyResponsesGenerationRejectsOAuth(t *testing.T) {
 		t.Fatalf("unexpected result: %#v", out)
 	}
 }
+
+func TestInlineProbeForwardsCustomHeaders(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("X-Gateway-Token"); got != "abc" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"data":[{"id":"gpt-6.3-astra"}]}`)
+	}))
+	defer server.Close()
+
+	body, err := json.Marshal(map[string]any{
+		"provider":       "openai-responses",
+		"model":          "gpt-6.3-astra",
+		"api_base":       server.URL + "/v1",
+		"api_key":        "secret-key",
+		"custom_headers": map[string]string{"X-Gateway-Token": "abc"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/models/test-inline", strings.NewReader(string(body)))
+	new(Handler).handleTestInlineModel(recorder, req)
+	var out map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if out["success"] != true {
+		t.Fatalf("probe should send configured custom headers: %#v", out)
+	}
+}
+
+func TestInlineGenerationForwardsCustomHeaders(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/responses" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("X-Gateway-Token"); got != "abc" {
+			t.Errorf("custom header = %q, want abc", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"status":"completed","output":[{"type":"message",`+
+			`"content":[{"type":"output_text","text":"OK"}]}]}`)
+	}))
+	defer server.Close()
+
+	body, err := json.Marshal(map[string]any{
+		"provider":          "openai-responses",
+		"model":             "gpt-6.3-astra",
+		"api_base":          server.URL + "/v1",
+		"api_key":           "secret-key",
+		"custom_headers":    map[string]string{"X-Gateway-Token": "abc"},
+		"verify_generation": true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/models/test-inline", strings.NewReader(string(body)))
+	new(Handler).handleTestInlineModel(recorder, req)
+	var out map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if out["success"] != true {
+		t.Fatalf("generation check should forward configured custom headers: %#v", out)
+	}
+}
