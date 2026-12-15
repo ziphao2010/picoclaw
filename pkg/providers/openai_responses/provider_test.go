@@ -67,11 +67,12 @@ func TestRequestAndToolRoundTrip(t *testing.T) {
 	provider.cfg.ExtraBody = map[string]any{"parallel_tool_calls": false, "stream": true}
 	assert.Equal(t, 5*time.Second, provider.client.Timeout)
 
-	messages := []pt.Message{
-		{Role: "system", Content: "part one"},
-		{Role: "system", Content: "part two"},
-		{Role: "user", Content: "weather?", Media: []string{"data:image/png;base64,AAAA"}},
-	}
+	messages := make([]pt.Message, 0, 5)
+	messages = append(messages,
+		pt.Message{Role: "system", Content: "part one"},
+		pt.Message{Role: "system", Content: "part two"},
+		pt.Message{Role: "user", Content: "weather?", Media: []string{"data:image/png;base64,AAAA"}},
+	)
 	tools := []pt.ToolDefinition{{
 		Type: "function",
 		Function: pt.ToolFunctionDefinition{
@@ -171,7 +172,7 @@ func TestNativeEndpointFeatures(t *testing.T) {
 
 	assert.Equal(t, []any{"reasoning.encrypted_content"}, body["include"])
 	assert.Equal(t, "bucket", body["prompt_cache_key"])
-	kinds := []string{}
+	kinds := make([]string, 0, len(body["tools"].([]any)))
 	for _, tool := range body["tools"].([]any) {
 		kinds = append(kinds, tool.(map[string]any)["type"].(string))
 	}
@@ -324,9 +325,11 @@ func TestStreamFailuresAndIncomplete(t *testing.T) {
 		{`{"type":"response.failed","response":{"error":` +
 			`{"code":"server_error","message":"oops"}}}`, "oops"},
 		{`{"type":"error","message":"bad request"}`, "bad request"},
-		{`{"type":"response.completed","response":{"output":[
+		{
+			`{"type":"response.completed","response":{"output":[
 			{"type":"function_call","name":"f","call_id":"c","arguments":"{"}]}}`,
-			"invalid function arguments"},
+			"invalid function arguments",
+		},
 		{"{", "decoding event"},
 	} {
 		provider := newTestProvider(t, events(

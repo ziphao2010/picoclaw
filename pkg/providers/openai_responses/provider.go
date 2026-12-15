@@ -334,8 +334,8 @@ func (p *Provider) request(
 	}
 
 	var result responses.Response
-	if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("openai-responses: decoding response: %w", err)
+	if decodeErr := json.NewDecoder(res.Body).Decode(&result); decodeErr != nil {
+		return nil, fmt.Errorf("openai-responses: decoding response: %w", decodeErr)
 	}
 	if result.Status == "" && len(result.Output) == 0 && result.Error.Code == "" &&
 		result.Error.Message == "" {
