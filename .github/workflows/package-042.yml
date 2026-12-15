@@ -1,0 +1,110 @@
+name: Package PicoClaw v0.4.2
+on:
+  push:
+    branches: [build-v0.4.2-09297ba5]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  package:
+    if: github.repository == 'ziphao2010/picoclaw' && github.ref == 'refs/heads/build-v0.4.2-09297ba5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, windows, darwin]
+        arch: [amd64, arm64]
+    env:
+      PLATFORM: ${{ matrix.os }}
+      ARCH: ${{ matrix.arch }}
+      REVISION: 09297ba552c4c90bd23e94097fb5b1aa8ef621d9
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 09297ba552c4c90bd23e94097fb5b1aa8ef621d9
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Build embedded web console
+        working-directory: web/frontend
+        run: |
+          npm install -g pnpm@10.33.0
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('pnpm-lock.yaml')
+          s = p.read_text()
+          for first in ('  semver@7.8.5:', '  semver@7.8.5: {}'):
+              blocks = [x for x in s.split('\n\n') if x.split('\n')[0] == first]
+              assert len(blocks) == 2 and blocks[0] == blocks[1]
+              s = s.replace(blocks[0] + '\n\n', '', 1)
+          p.write_text(s)
+          PY
+          pnpm install --frozen-lockfile
+          git restore --worktree -- pnpm-lock.yaml
+          pnpm build:backend
+          test -s ../backend/dist/index.html
+      - name: Verify sources and dependencies
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          go version
+          go mod download
+          go mod verify
+          go generate ./...
+          git diff --exit-code -- go.mod go.sum
+      - name: Test core and QQ channel
+        if: matrix.os == 'linux' && matrix.arch == 'amd64'
+        run: go test -count=1 -mod=readonly -tags=goolm,stdjson ./pkg/bus ./pkg/routing ./pkg/session ./pkg/channels/qq ./pkg/commands ./pkg/providers/openai_responses ./web/backend/api ./cmd/picoclaw/internal/model github.com/tencent-connect/botgo/sessions/manager
+      - name: Windows resources
+        if: matrix.os == 'windows'
+        run: |
+          go install github.com/tc-hib/go-winres@v0.3.3
+          "$(go env GOPATH)/bin/go-winres" make --in web/backend/winres/winres.json --out web/backend/rsrc --product-version=0.4.2 --file-version=0.4.2
+      - name: Build release programs and verify architecture
+        run: |
+          set -euo pipefail
+          mkdir bundle
+          ext=''; extra=''
+          if [ "$PLATFORM" = windows ]; then ext='.exe'; extra='-H=windowsgui'; fi
+          config=github.com/sipeed/picoclaw/pkg/config
+          flags="-s -w -X $config.Version=v0.4.2 -X $config.GitCommit=09297ba5 -X $config.BuildTime=$(git show -s --format=%cI HEAD) -X $config.GoVersion=$(go env GOVERSION)"
+          export GOOS="$PLATFORM" GOARCH="$ARCH"
+          go build -trimpath -mod=readonly -tags=goolm,stdjson -ldflags "$flags" -o "bundle/picoclaw$ext" ./cmd/picoclaw
+          go build -trimpath -mod=readonly -tags=goolm,stdjson -ldflags "$extra $flags" -o "bundle/picoclaw-launcher$ext" ./web/backend
+          for bin in bundle/picoclaw*; do
+            file "$bin"
+            go version -m "$bin" > "$RUNNER_TEMP/metadata"
+            grep -F "GOARCH=$ARCH" "$RUNNER_TEMP/metadata"
+            grep -F "GOOS=$PLATFORM" "$RUNNER_TEMP/metadata"
+            grep -F "vcs.revision=$REVISION" "$RUNNER_TEMP/metadata"
+          done
+          cp LICENSE README.md bundle/
+          cp third_party/botgo-fork2/LICENSE bundle/LICENSE-BotGo
+          name="picoclaw-v0.4.2-$PLATFORM-$ARCH"
+          if [ "$PLATFORM" = windows ]; then
+            asset="$name.zip"
+            (cd bundle && zip -q "../$asset" *)
+            unzip -t "$asset"
+          else
+            asset="$name.tar.gz"
+            tar -C bundle -czf "$asset" .
+            tar -tzf "$asset"
+          fi
+          sha256sum "$asset"
+          echo "ASSET=$asset" >> "$GITHUB_ENV"
+      - name: Attach verified package to release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release=$(gh api repos/ziphao2010/picoclaw/releases/483011762)
+          jq -e '.draft and .tag_name=="v0.4.2"' <<< "$release"
+          curl --fail-with-body --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' --data-binary "@$ASSET" "https://uploads.github.com/repos/ziphao2010/picoclaw/releases/483011762/assets?name=$ASSET" > "$RUNNER_TEMP/asset.json"
+          jq -e --arg name "$ASSET" --arg digest "sha256:$(sha256sum "$ASSET" | cut -d' ' -f1)" '.name==$name and .state=="uploaded" and .digest==$digest' "$RUNNER_TEMP/asset.json"
