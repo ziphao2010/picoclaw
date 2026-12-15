@@ -44,6 +44,7 @@ type modelResponse struct {
 	APIBase    string `json:"api_base,omitempty"`
 	APIKey     string `json:"api_key"`
 	Proxy      string `json:"proxy,omitempty"`
+	UserAgent  string `json:"user_agent,omitempty"`
 	AuthMethod string `json:"auth_method,omitempty"`
 	// Advanced fields
 	ConnectMode         string                      `json:"connect_mode,omitempty"`
@@ -631,6 +632,7 @@ func (h *Handler) handleListModels(w http.ResponseWriter, r *http.Request) {
 			APIBase:             m.APIBase,
 			APIKey:              maskAPIKey(m.APIKey()),
 			Proxy:               m.Proxy,
+			UserAgent:           m.UserAgent,
 			AuthMethod:          m.AuthMethod,
 			ConnectMode:         m.ConnectMode,
 			Workspace:           m.Workspace,
@@ -814,6 +816,11 @@ func (h *Handler) handleUpdateModel(w http.ResponseWriter, r *http.Request) {
 		mc.CustomHeaders = cfg.ModelList[idx].CustomHeaders
 	} else if len(mc.CustomHeaders) == 0 {
 		mc.CustomHeaders = nil
+	}
+	// Preserve the existing user agent when the caller omits it. Sending
+	// user_agent as an empty string explicitly resets it to the default.
+	if _, ok := rawFields["user_agent"]; !ok {
+		mc.UserAgent = cfg.ModelList[idx].UserAgent
 	}
 	if _, ok := rawFields["tool_schema_transform"]; !ok {
 		mc.ToolSchemaTransform = cfg.ModelList[idx].ToolSchemaTransform
@@ -1512,6 +1519,7 @@ func (h *Handler) handleTestInlineModel(w http.ResponseWriter, r *http.Request) 
 		ModelIndex       *int              `json:"model_index"`
 		VerifyGeneration bool              `json:"verify_generation"`
 		Proxy            string            `json:"proxy"`
+		UserAgent        string            `json:"user_agent"`
 		CustomHeaders    map[string]string `json:"custom_headers"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
@@ -1530,6 +1538,9 @@ func (h *Handler) handleTestInlineModel(w http.ResponseWriter, r *http.Request) 
 	}
 	if proxy := strings.TrimSpace(req.Proxy); proxy != "" {
 		m.Proxy = proxy
+	}
+	if userAgent := strings.TrimSpace(req.UserAgent); userAgent != "" {
+		m.UserAgent = userAgent
 	}
 	if len(req.CustomHeaders) > 0 {
 		m.CustomHeaders = req.CustomHeaders

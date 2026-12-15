@@ -329,6 +329,8 @@
       "apiKeyPlaceholderSet": "বিদ্যমান কী রাখতে খালি রাখুন",
       "proxy": "HTTP প্রক্সি",
       "proxyHint": "ঐচ্ছিক। যেমন http://127.0.0.1:7890",
+      "userAgent": "User-Agent",
+      "userAgentHint": "ঐচ্ছিক। মডেল অনুরোধের সাথে পাঠানো User-Agent হেডার। খালি রাখলে ডিফল্ট ব্যবহার হবে।",
       "authMethod": "প্রমাণীকরণ পদ্ধতি",
       "authMethodHint": "প্রমাণীকরণ পদ্ধতি: oauth, token। API কী প্রমাণীকরণের জন্য খালি রাখুন।",
       "authMethodManagedHint": "এই প্রোভাইডারের প্রমাণীকরণ পদ্ধতি সিস্টেম দ্বারা পরিচালিত।",

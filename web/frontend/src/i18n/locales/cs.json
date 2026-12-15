@@ -328,6 +328,8 @@
       "apiKeyPlaceholderSet": "Ponechte prázdné pro zachování stávajícího klíče",
       "proxy": "HTTP Proxy",
       "proxyHint": "Volitelné. např. http://127.0.0.1:7890",
+      "userAgent": "User-Agent",
+      "userAgentHint": "Volitelné. Hlavička User-Agent odesílaná s požadavky modelu. Prázdné pole použije výchozí hodnotu.",
       "authMethod": "Metoda autentizace",
       "authMethodHint": "Metoda autentizace: oauth, token. Ponechte prázdné pro autentizaci API klíčem.",
       "authMethodManagedHint": "Tento poskytovatel spravuje režim ověřování automaticky.",

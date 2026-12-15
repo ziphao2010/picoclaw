@@ -11,6 +11,7 @@ export interface ModelInfo {
   api_base?: string
   api_key: string
   proxy?: string
+  user_agent?: string
   auth_method?: string
   // Advanced fields
   connect_mode?: string
@@ -175,6 +176,7 @@ export interface TestModelInlineRequest {
   auth_method?: string
   model_index?: number
   proxy?: string
+  user_agent?: string
   custom_headers?: Record<string, string>
   verify_generation?: boolean
 }

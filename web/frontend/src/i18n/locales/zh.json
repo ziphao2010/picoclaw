@@ -329,6 +329,8 @@
       "apiKeyPlaceholderSet": "留空保持原有 Key 不变",
       "proxy": "HTTP 代理",
       "proxyHint": "可选。例如 http://127.0.0.1:7890",
+      "userAgent": "User-Agent",
+      "userAgentHint": "可选。发送模型请求时使用的 User-Agent 请求头；留空使用默认值。",
       "authMethod": "认证方式",
       "authMethodHint": "认证方式：oauth、token。留空表示使用 API Key 认证。",
       "authMethodManagedHint": "该 Provider 的认证方式由系统自动管理。",

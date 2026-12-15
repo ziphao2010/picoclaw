@@ -330,6 +330,8 @@
       "apiKeyPlaceholderSet": "Leave blank to keep existing key",
       "proxy": "HTTP Proxy",
       "proxyHint": "Optional. e.g. http://127.0.0.1:7890",
+      "userAgent": "User-Agent",
+      "userAgentHint": "Optional User-Agent header sent with model requests. Leave empty to use the default.",
       "authMethod": "Auth Method",
       "authMethodHint": "Authentication method: oauth, token. Leave blank for API key auth.",
       "authMethodManagedHint": "This provider's auth method is managed by the system.",

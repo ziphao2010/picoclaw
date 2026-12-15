@@ -330,6 +330,8 @@
       "apiKeyPlaceholderSet": "Deixe em branco para manter a chave existente",
       "proxy": "Proxy HTTP",
       "proxyHint": "Opcional. ex: http://127.0.0.1:7890",
+      "userAgent": "User-Agent",
+      "userAgentHint": "Opcional. Cabeçalho User-Agent enviado nas requisições do modelo. Deixe vazio para usar o padrão.",
       "authMethod": "Método de Autenticação",
       "authMethodHint": "Método de autenticação: oauth, token. Deixe em branco para autenticação por API Key.",
       "authMethodManagedHint": "O método de autenticação deste provider é gerenciado pelo sistema.",

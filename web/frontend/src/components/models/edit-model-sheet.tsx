@@ -62,6 +62,7 @@ interface EditForm {
   apiKey: string
   apiBase: string
   proxy: string
+  userAgent: string
   authMethod: string
   connectMode: string
   workspace: string
@@ -93,6 +94,7 @@ function buildInitialEditForm(model: ModelInfo): EditForm {
     apiKey: "",
     apiBase: model.api_base ?? "",
     proxy: model.proxy ?? "",
+    userAgent: model.user_agent ?? "",
     authMethod: model.auth_method ?? "",
     connectMode: model.connect_mode ?? "",
     workspace: model.workspace ?? "",
@@ -128,6 +130,7 @@ export function EditModelSheet({
     apiKey: "",
     apiBase: "",
     proxy: "",
+    userAgent: "",
     authMethod: "",
     connectMode: "",
     workspace: "",
@@ -389,6 +392,7 @@ export function EditModelSheet({
         api_base: submittedApiBase,
         api_key: form.apiKey.trim() || undefined,
         proxy: form.proxy.trim() || undefined,
+        user_agent: form.userAgent.trim(),
         auth_method: authMethodLocked
           ? defaultAuthMethod || undefined
           : form.authMethod.trim() || undefined,
@@ -626,6 +630,17 @@ export function EditModelSheet({
 
               <AdvancedSection>
                 <Field
+                  label={t("models.field.userAgent")}
+                  hint={t("models.field.userAgentHint")}
+                >
+                  <Input
+                    value={form.userAgent}
+                    onChange={setField("userAgent")}
+                    placeholder="PicoClaw/0.4.1"
+                  />
+                </Field>
+
+                <Field
                   label={t("models.field.proxy")}
                   hint={t("models.field.proxyHint")}
                 >
@@ -814,6 +829,7 @@ export function EditModelSheet({
           authMethod: effectiveAuthMethod,
           modelIndex: model?.index,
           proxy: form.proxy.trim() || undefined,
+          userAgent: form.userAgent.trim() || undefined,
           customHeaders: parsedCustomHeaders,
         }}
       />

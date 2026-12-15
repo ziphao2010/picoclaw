@@ -61,6 +61,7 @@ interface AddForm {
   apiBase: string
   apiKey: string
   proxy: string
+  userAgent: string
   authMethod: string
   connectMode: string
   workspace: string
@@ -81,6 +82,7 @@ const EMPTY_ADD_FORM: AddForm = {
   apiBase: "",
   apiKey: "",
   proxy: "",
+  userAgent: "",
   authMethod: "",
   connectMode: "",
   workspace: "",
@@ -403,6 +405,7 @@ export function AddModelSheet({
         api_base: submittedApiBase,
         api_key: form.apiKey.trim() || undefined,
         proxy: form.proxy.trim() || undefined,
+        user_agent: form.userAgent.trim(),
         auth_method: authMethodLocked
           ? defaultAuthMethod || undefined
           : form.authMethod.trim() || undefined,
@@ -652,6 +655,17 @@ export function AddModelSheet({
 
               <AdvancedSection>
                 <Field
+                  label={t("models.field.userAgent")}
+                  hint={t("models.field.userAgentHint")}
+                >
+                  <Input
+                    value={form.userAgent}
+                    onChange={setField("userAgent")}
+                    placeholder="PicoClaw/0.4.1"
+                  />
+                </Field>
+
+                <Field
                   label={t("models.field.proxy")}
                   hint={t("models.field.proxyHint")}
                 >
@@ -848,6 +862,7 @@ export function AddModelSheet({
             apiKey: form.apiKey,
             authMethod: effectiveAuthMethod,
             proxy: form.proxy.trim() || undefined,
+            userAgent: form.userAgent.trim() || undefined,
             customHeaders: parsedCustomHeaders,
           }}
         />

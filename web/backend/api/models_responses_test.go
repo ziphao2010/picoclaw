@@ -188,6 +188,10 @@ func TestInlineProbeForwardsCustomHeaders(t *testing.T) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
+		if got := r.Header.Get("User-Agent"); got != "PicoClaw-UA-Test/1.0" {
+			http.Error(w, "bad user agent", http.StatusForbidden)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"data":[{"id":"gpt-6.3-astra"}]}`)
 	}))
@@ -198,6 +202,7 @@ func TestInlineProbeForwardsCustomHeaders(t *testing.T) {
 		"model":          "gpt-6.3-astra",
 		"api_base":       server.URL + "/v1",
 		"api_key":        "secret-key",
+		"user_agent":     "PicoClaw-UA-Test/1.0",
 		"custom_headers": map[string]string{"X-Gateway-Token": "abc"},
 	})
 	if err != nil {
@@ -223,6 +228,9 @@ func TestInlineGenerationForwardsCustomHeaders(t *testing.T) {
 		if got := r.Header.Get("X-Gateway-Token"); got != "abc" {
 			t.Errorf("custom header = %q, want abc", got)
 		}
+		if got := r.Header.Get("User-Agent"); got != "PicoClaw-UA-Test/1.0" {
+			t.Errorf("user agent = %q, want PicoClaw-UA-Test/1.0", got)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"status":"completed","output":[{"type":"message",`+
 			`"content":[{"type":"output_text","text":"OK"}]}]}`)
@@ -234,6 +242,7 @@ func TestInlineGenerationForwardsCustomHeaders(t *testing.T) {
 		"model":             "gpt-6.3-astra",
 		"api_base":          server.URL + "/v1",
 		"api_key":           "secret-key",
+		"user_agent":        "PicoClaw-UA-Test/1.0",
 		"custom_headers":    map[string]string{"X-Gateway-Token": "abc"},
 		"verify_generation": true,
 	})

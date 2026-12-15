@@ -26,6 +26,7 @@ export interface TestInlineParams {
   authMethod: string
   modelIndex?: number
   proxy?: string
+  userAgent?: string
   customHeaders?: Record<string, string>
 }
 
@@ -71,6 +72,7 @@ export function TestModelDialog({
           auth_method: inlineParams.authMethod || undefined,
           model_index: inlineParams.modelIndex,
           proxy: inlineParams.proxy || undefined,
+          user_agent: inlineParams.userAgent || undefined,
           custom_headers: inlineParams.customHeaders,
           verify_generation: generate || undefined,
         }

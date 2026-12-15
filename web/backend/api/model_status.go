@@ -582,7 +582,7 @@ func probeOllamaModel(apiBase, modelID string) bool {
 }
 
 func probeOpenAICompatibleModel(apiBase, modelID, apiKey string) bool {
-	return probeOpenAICompatibleEndpoint(apiBase, modelID, apiKey, nil, nil)
+	return probeOpenAICompatibleEndpoint(apiBase, modelID, apiKey, "", nil, nil)
 }
 
 // probeOpenAICompatibleModelForConfig also uses the model's proxy and custom
@@ -592,7 +592,7 @@ func probeOpenAICompatibleModelForConfig(apiBase, modelID string, m *config.Mode
 	if err != nil {
 		return false
 	}
-	return probeOpenAICompatibleEndpoint(apiBase, modelID, m.APIKey(), client, m.CustomHeaders)
+	return probeOpenAICompatibleEndpoint(apiBase, modelID, m.APIKey(), m.UserAgent, client, m.CustomHeaders)
 }
 
 func modelProbeHTTPClient(proxy string) (*http.Client, error) {
@@ -614,7 +614,7 @@ func modelProbeHTTPClient(proxy string) (*http.Client, error) {
 }
 
 func probeOpenAICompatibleEndpoint(
-	apiBase, modelID, apiKey string,
+	apiBase, modelID, apiKey, userAgent string,
 	client *http.Client,
 	headers map[string]string,
 ) bool {
@@ -628,7 +628,7 @@ func probeOpenAICompatibleEndpoint(
 		} `json:"data"`
 	}
 	fetchURL := strings.TrimRight(strings.TrimSpace(apiBase), "/") + "/models"
-	if err := getJSONWithClient(fetchURL, &respEnvelope, apiKey, client, headers); err == nil {
+	if err := getJSONWithClient(fetchURL, &respEnvelope, apiKey, userAgent, client, headers); err == nil {
 		for _, model := range respEnvelope.Data {
 			if strings.EqualFold(strings.TrimSpace(model.ID), modelID) {
 				return true
@@ -640,7 +640,7 @@ func probeOpenAICompatibleEndpoint(
 	var respArray []struct {
 		ID string `json:"id"`
 	}
-	if err := getJSONWithClient(fetchURL, &respArray, apiKey, client, headers); err != nil {
+	if err := getJSONWithClient(fetchURL, &respArray, apiKey, userAgent, client, headers); err != nil {
 		return false
 	}
 
@@ -653,11 +653,11 @@ func probeOpenAICompatibleEndpoint(
 }
 
 func getJSON(rawURL string, out any, apiKey string) error {
-	return getJSONWithClient(rawURL, out, apiKey, nil, nil)
+	return getJSONWithClient(rawURL, out, apiKey, "", nil, nil)
 }
 
 func getJSONWithClient(
-	rawURL string, out any, apiKey string, client *http.Client, headers map[string]string,
+	rawURL string, out any, apiKey, userAgent string, client *http.Client, headers map[string]string,
 ) error {
 	ctx, cancel := context.WithTimeout(context.Background(), modelProbeTimeout)
 	defer cancel()
@@ -668,6 +668,9 @@ func getJSONWithClient(
 	}
 	if apiKey = strings.TrimSpace(apiKey); apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+	if userAgent = strings.TrimSpace(userAgent); userAgent != "" {
+		req.Header.Set("User-Agent", userAgent)
 	}
 	for name, value := range headers {
 		req.Header.Set(name, value)
