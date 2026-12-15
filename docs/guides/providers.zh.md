@@ -15,6 +15,7 @@
 | `openrouter`         | LLM (推荐，可访问所有模型)   | [openrouter.ai](https://openrouter.ai)                               |
 | `anthropic`          | LLM (Claude 直连)            | [console.anthropic.com](https://console.anthropic.com)               |
 | `openai`             | LLM (GPT 直连)               | [platform.openai.com](https://platform.openai.com)                   |
+| `openai-responses`   | LLM (Responses 接口)         | [platform.openai.com](https://platform.openai.com)                   |
 | `venice`             | LLM (Venice AI 直连)         | [venice.ai](https://venice.ai)                                       |
 | `deepseek`           | LLM (DeepSeek 直连)          | [platform.deepseek.com](https://platform.deepseek.com)               |
 | `qwen`               | LLM (通义千问)               | [dashscope.console.aliyun.com](https://dashscope.console.aliyun.com) |
@@ -48,6 +49,7 @@
 | 厂商                | `provider` 值     | 默认 API Base                                       | 协议      | 获取 API Key                                                      |
 | ------------------- | ----------------- | --------------------------------------------------- | --------- | ----------------------------------------------------------------- |
 | **OpenAI**          | `openai`          | `https://api.openai.com/v1`                         | OpenAI    | [获取密钥](https://platform.openai.com)                           |
+| **OpenAI Responses**| `openai-responses`| `https://api.openai.com/v1`                         | Responses | [获取密钥](https://platform.openai.com)                           |
 | **Venice AI**       | `venice`          | `https://api.venice.ai/api/v1`                      | OpenAI    | [获取密钥](https://venice.ai)                                     |
 | **Anthropic**       | `anthropic`       | `https://api.anthropic.com/v1`                      | Anthropic | [获取密钥](https://console.anthropic.com)                         |
 | **智谱 AI (GLM)**   | `zhipu`           | `https://open.bigmodel.cn/api/paas/v4`              | OpenAI    | [获取密钥](https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys) |
@@ -193,6 +195,39 @@ PicoClaw 按下面的规则解析 `provider` 和最终发给上游的模型 ID�
   "api_keys": ["sk-..."]
 }
 ```
+
+**OpenAI Responses API**
+
+`openai-responses` 使用 API Key 调用 `/responses`，`api_base` 默认为 `https://api.openai.com/v1`。原有的 `openai` API Key 配置仍使用 `/chat/completions`。
+
+在 `config.json` 的 `model_list` 中添加以下条目。星驰示例需要服务商允许 PicoClaw 调用该模型。`GET /models` 能列出模型时，`POST /responses` 仍可能返回 `403 client_not_allowed`。此时请向服务商确认第三方客户端权限，或换用允许该接口的服务。
+
+```json
+{
+  "model_name": "xingchi-astra",
+  "provider": "openai-responses",
+  "model": "gpt-6.3-astra",
+  "api_base": "https://api.xingchiapi.com/v1",
+  "enabled": true,
+  "streaming": {"enabled": true}
+}
+```
+
+也可以省略 `provider`，将模型写成 `"model": "openai-responses/gpt-6.3-astra"`。
+
+在与 `config.json` 同目录的 `.security.yml` 中，用 `model_name` 的值作为键，在 `api_keys` 数组中填入星驰 API Key。
+
+```yaml
+model_list:
+  xingchi-astra:
+    api_keys: ["YOUR_XINGCHI_API_KEY"]
+```
+
+该协议支持工具调用和流式输出，请求默认设置 `store=false`。示例已启用模型端的流式输出，还需将当前渠道的 `settings.streaming.enabled` 设为 `true`。
+
+编辑模型时，点“测试连接”可检查接口是否可达。点“验证生成”会实际发送一条简短请求，可能产生费用。使用命令行添加模型时，请指定 `--type openai-responses`。
+
+工具调用需要网关支持 `include: ["reasoning.encrypted_content"]`。加密推理数据仅在内存中随工具结果回传，不写入会话历史。`thinking_level` 设为 `off` 时，PicoClaw 省略 `reasoning.effort`，服务端仍可能按默认设置推理并计费。
 
 **火山引擎（Doubao）**
 

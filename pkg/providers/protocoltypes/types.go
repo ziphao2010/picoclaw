@@ -12,9 +12,17 @@ type ToolCall struct {
 	ExtraContent     *ExtraContent  `json:"extra_content,omitempty"`
 }
 
+// ResponsesReasoning holds opaque, stateless reasoning attached to a tool call.
+// It is used only within the current turn, never in session JSON or other protocols.
+type ResponsesReasoning struct {
+	ID               string
+	EncryptedContent string
+}
+
 type ExtraContent struct {
-	Google                  *GoogleExtra `json:"google,omitempty"`
-	ToolFeedbackExplanation string       `json:"tool_feedback_explanation,omitempty"`
+	ResponsesReasoning      []ResponsesReasoning `json:"-"`
+	Google                  *GoogleExtra         `json:"google,omitempty"`
+	ToolFeedbackExplanation string               `json:"tool_feedback_explanation,omitempty"`
 }
 
 type GoogleExtra struct {

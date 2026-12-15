@@ -17,6 +17,75 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 )
 
+func TestOpenAIAPIKeyStillUsesChatCompletions(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`))
+	}))
+	defer server.Close()
+
+	cfg := &config.ModelConfig{Provider: "openai", Model: "gpt-4o", APIBase: server.URL + "/v1"}
+	cfg.SetAPIKey("test-key")
+	provider, modelID, err := CreateProviderFromConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := provider.Chat(t.Context(), []Message{{Role: "user", Content: "hi"}}, nil, modelID, nil)
+	if err != nil || out == nil || out.Content != "ok" {
+		t.Fatalf("unexpected response: %#v, err = %v", out, err)
+	}
+}
+
+func TestOpenAIResponsesRouting(t *testing.T) {
+	for _, name := range []string{"openai-responses", "responses", "openai_responses"} {
+		cfg := &config.ModelConfig{Model: name + "/vendor/ModelX"}
+
+		if got := ResolveAPIBase(cfg); got != "https://api.openai.com/v1" {
+			t.Fatalf("%s default api_base = %q", name, got)
+		}
+		if !IsModelProviderFetchable(name) || !IsCreatableModelProvider(name) ||
+			!IsDefaultModelProvider(name) {
+			t.Fatalf("%s catalog flags are incomplete", name)
+		}
+		if _, _, err := CreateProviderFromConfig(cfg); err == nil {
+			t.Fatalf("%s accepted an empty key at the default endpoint", name)
+		}
+
+		cfg.SetAPIKey("test-key")
+		provider, modelID, err := CreateProviderFromConfig(cfg)
+		if err != nil {
+			t.Fatalf("%s create: %v", name, err)
+		}
+		if modelID != "vendor/ModelX" || provider.GetDefaultModel() != modelID {
+			t.Fatalf("%s model = %q", name, modelID)
+		}
+		if _, ok := provider.(StreamingEventProvider); !ok {
+			t.Fatalf("%s missing event streaming", name)
+		}
+		if _, ok := provider.(StreamingProvider); !ok {
+			t.Fatalf("%s missing text streaming", name)
+		}
+	}
+
+	cfg := &config.ModelConfig{
+		Provider: "openai-responses",
+		Model:    "gpt-6.3-astra",
+		APIBase:  "https://api.xingchiapi.com/v1/",
+	}
+	if protocol, modelID := ExtractProtocol(cfg); protocol != "openai-responses" ||
+		modelID != "gpt-6.3-astra" {
+		t.Fatalf("unexpected %s/%s", protocol, modelID)
+	}
+
+	cfg.AuthMethod = "oauth"
+	if _, _, err := CreateProviderFromConfig(cfg); err == nil {
+		t.Fatal("should reject OAuth for an API key provider")
+	}
+}
+
 func TestExtractProtocol(t *testing.T) {
 	tests := []struct {
 		name         string

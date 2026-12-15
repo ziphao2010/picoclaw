@@ -411,6 +411,9 @@
       "responseTime": "Response time: {{ms}}ms",
       "failed": "Connection failed",
       "status": "Status: {{status}}",
+      "verifyGeneration": "Verify Generation",
+      "verifyGenerationHint": "Sends one short chat request. It may incur a small charge.",
+      "verifying": "Verifying generation...",
       "testFailed": "Test failed",
       "testAgain": "Test Again"
     },

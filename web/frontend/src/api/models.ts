@@ -174,6 +174,7 @@ export interface TestModelInlineRequest {
   api_key?: string
   auth_method?: string
   model_index?: number
+  verify_generation?: boolean
 }
 
 export async function testModelInline(

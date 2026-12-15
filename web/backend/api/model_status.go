@@ -90,6 +90,9 @@ func hasModelConfiguration(m *config.ModelConfig) bool {
 	apiKey := strings.TrimSpace(m.APIKey())
 
 	usesStoredAuth := authMethod == "oauth" || authMethod == "token"
+	if usesStoredAuth && protocol == "openai-responses" {
+		return false
+	}
 	if usesStoredAuth {
 		if configured, checked := hasStoredOAuthCredential(m); checked {
 			return configured

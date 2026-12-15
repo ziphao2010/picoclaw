@@ -74,7 +74,7 @@ Sample interactive session (key shown masked):
 	cmd.Flags().StringVarP(&alias, "name", "n", defaultAliasName,
 		"Local alias written to model_list and used as the default model name")
 	cmd.Flags().StringVar(&modelType, "type", "openai-compatible",
-		"Endpoint type (only 'openai-compatible' is supported today)")
+		"Endpoint type (openai-compatible or openai-responses)")
 	_ = cmd.MarkFlagRequired("api-base")
 	_ = cmd.MarkFlagRequired("api-key")
 
@@ -92,8 +92,13 @@ type addOptions struct {
 }
 
 func runAdd(opt addOptions) error {
-	if opt.modelType != "" && opt.modelType != "openai-compatible" {
-		return fmt.Errorf("unsupported --type %q (only 'openai-compatible' is supported)", opt.modelType)
+	provider := "openai"
+	switch opt.modelType {
+	case "", "openai-compatible":
+	case "openai-responses":
+		provider = opt.modelType
+	default:
+		return fmt.Errorf("unsupported --type %q (use openai-compatible or openai-responses)", opt.modelType)
 	}
 	if opt.alias == "" {
 		opt.alias = defaultAliasName
@@ -114,7 +119,7 @@ func runAdd(opt addOptions) error {
 		}
 	}
 
-	return upsertModelDefault(opt.apiBase, opt.apiKey, opt.alias, selected, opt.stdout)
+	return upsertModelDefault(opt.apiBase, opt.apiKey, opt.alias, selected, provider, opt.stdout)
 }
 
 func pickModel(stdin io.Reader, stdout io.Writer, entries []modelEntry) (string, error) {
@@ -156,7 +161,7 @@ func pickModel(stdin io.Reader, stdout io.Writer, entries []modelEntry) (string,
 	}
 }
 
-func upsertModelDefault(apiBase, apiKey, alias, modelID string, stdout io.Writer) error {
+func upsertModelDefault(apiBase, apiKey, alias, modelID, provider string, stdout io.Writer) error {
 	configPath := internal.GetConfigPath()
 	cfg, err := config.LoadConfig(configPath)
 	if err != nil {
@@ -171,6 +176,14 @@ func upsertModelDefault(apiBase, apiKey, alias, modelID string, stdout io.Writer
 			continue
 		}
 		if m.ModelName == alias {
+			if m.Provider != "" && m.Provider != provider {
+				// Protocol-specific options do not carry over to another provider.
+				m.ExtraBody = nil
+				m.MaxTokensField = ""
+				m.ToolSchemaTransform = ""
+			}
+			m.Provider = provider
+			m.AuthMethod = ""
 			m.Model = modelID
 			m.APIBase = apiBase
 			m.APIKeys = secureKeys
@@ -182,6 +195,7 @@ func upsertModelDefault(apiBase, apiKey, alias, modelID string, stdout io.Writer
 	if !found {
 		cfg.ModelList = append(cfg.ModelList, &config.ModelConfig{
 			ModelName: alias,
+			Provider:  provider,
 			Model:     modelID,
 			APIBase:   apiBase,
 			APIKeys:   secureKeys,

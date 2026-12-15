@@ -411,6 +411,9 @@
       "responseTime": "响应时间：{{ms}}ms",
       "failed": "连接失败",
       "status": "状态：{{status}}",
+      "verifyGeneration": "验证生成",
+      "verifyGenerationHint": "会发送一条极短的对话请求，可能产生少量费用。",
+      "verifying": "正在验证生成...",
       "testFailed": "测试失败",
       "testAgain": "重新测试"
     },

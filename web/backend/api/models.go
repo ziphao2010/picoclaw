@@ -224,6 +224,12 @@ func validateIncomingModelConfig(mc *config.ModelConfig, existing *config.ModelC
 	if !providers.IsSupportedModelProvider(mc.Provider) {
 		return fmt.Errorf("provider %q is not supported", mc.Provider)
 	}
+	if providers.NormalizeProvider(mc.Provider) == "openai-responses" {
+		switch strings.ToLower(strings.TrimSpace(mc.AuthMethod)) {
+		case "oauth", "token":
+			return fmt.Errorf("openai-responses requires API key authentication instead of Codex OAuth")
+		}
+	}
 	if mc.Provider == "elevenlabs" && strings.TrimSpace(mc.Model) != asr.ElevenLabsSupportedModelID() {
 		return fmt.Errorf("provider %q only supports model %q", mc.Provider, asr.ElevenLabsSupportedModelID())
 	}
@@ -1498,12 +1504,13 @@ func (h *Handler) handleTestInlineModel(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var req struct {
-		Provider   string `json:"provider"`
-		Model      string `json:"model"`
-		APIBase    string `json:"api_base"`
-		APIKey     string `json:"api_key"`
-		AuthMethod string `json:"auth_method"`
-		ModelIndex *int   `json:"model_index"`
+		Provider         string `json:"provider"`
+		Model            string `json:"model"`
+		APIBase          string `json:"api_base"`
+		APIKey           string `json:"api_key"`
+		AuthMethod       string `json:"auth_method"`
+		ModelIndex       *int   `json:"model_index"`
+		VerifyGeneration bool   `json:"verify_generation"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
 		http.Error(w, "Invalid JSON", http.StatusBadRequest)
@@ -1562,6 +1569,23 @@ func (h *Handler) handleTestInlineModel(w http.ResponseWriter, r *http.Request) 
 			"status":     modelStatusUnconfigured,
 			"error":      "API key not configured",
 		})
+		return
+	}
+
+	// Generation may incur a charge. Only the explicit manual action opts in.
+	if req.VerifyGeneration {
+		if modelProtocol(m) != "openai-responses" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success":    false,
+				"latency_ms": 0,
+				"status":     "error",
+				"error":      "generation test requires the openai-responses provider",
+			})
+			return
+		}
+		verifyResponsesGeneration(w, r, m)
 		return
 	}
 

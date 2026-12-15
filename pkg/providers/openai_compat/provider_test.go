@@ -1741,7 +1741,7 @@ func (r *blockingReadCloser) Close() error {
 
 func TestStreamingReadIdleTimeoutClosesStalledBody(t *testing.T) {
 	body := newBlockingReadCloser()
-	wrapped := withStreamingReadIdleTimeout(body, 10*time.Millisecond)
+	wrapped := common.WithStreamingReadIdleTimeout(body, 10*time.Millisecond)
 
 	_, err := wrapped.Read(make([]byte, 1))
 	if err == nil {

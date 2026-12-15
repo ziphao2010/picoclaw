@@ -411,6 +411,9 @@
       "responseTime": "Tempo de resposta: {{ms}}ms",
       "failed": "Falha na conexão",
       "status": "Status: {{status}}",
+      "verifyGeneration": "Verificar geração",
+      "verifyGenerationHint": "Envia uma solicitação curta de conversa. Pode haver uma pequena cobrança.",
+      "verifying": "Verificando geração...",
       "testFailed": "Falha no teste",
       "testAgain": "Testar novamente"
     },

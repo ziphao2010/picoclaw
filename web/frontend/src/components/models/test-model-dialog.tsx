@@ -48,11 +48,11 @@ export function TestModelDialog({
   inlineParams,
 }: TestModelDialogProps) {
   const { t } = useTranslation()
-  const [testing, setTesting] = useState(false)
+  const [pending, setPending] = useState<"probe" | "generate" | null>(null)
   const [result, setResult] = useState<TestResult | null>(null)
 
-  const handleTest = async () => {
-    setTesting(true)
+  const handleTest = async (generate = false) => {
+    setPending(generate ? "generate" : "probe")
     setResult(null)
     try {
       let res: TestResult
@@ -64,6 +64,7 @@ export function TestModelDialog({
           api_key: inlineParams.apiKey || undefined,
           auth_method: inlineParams.authMethod || undefined,
           model_index: inlineParams.modelIndex,
+          verify_generation: generate || undefined,
         }
         res = await testModelInline(req)
       } else if (model) {
@@ -80,7 +81,7 @@ export function TestModelDialog({
         error: e instanceof Error ? e.message : t("models.test.testFailed"),
       })
     } finally {
-      setTesting(false)
+      setPending(null)
     }
   }
 
@@ -131,17 +132,37 @@ export function TestModelDialog({
               )}
             </div>
 
-            {!result && !testing && (
-              <Button onClick={handleTest} className="w-full">
-                <IconPlugConnected className="size-4" />
-                {t("models.test.testConnection")}
-              </Button>
+            {!result && !pending && (
+              <div className="space-y-2">
+                <Button onClick={() => handleTest()} className="w-full">
+                  <IconPlugConnected className="size-4" />
+                  {t("models.test.testConnection")}
+                </Button>
+                {inlineParams?.provider === "openai-responses" && (
+                  <>
+                    <Button
+                      variant="outline"
+                      onClick={() => handleTest(true)}
+                      className="w-full"
+                    >
+                      {t("models.test.verifyGeneration")}
+                    </Button>
+                    <p className="text-muted-foreground text-xs">
+                      {t("models.test.verifyGenerationHint")}
+                    </p>
+                  </>
+                )}
+              </div>
             )}
 
-            {testing && (
+            {pending && (
               <div className="text-muted-foreground flex items-center justify-center gap-2 py-6">
                 <IconLoader2 className="size-5 animate-spin" />
-                <span>{t("models.test.testing")}</span>
+                <span>
+                  {pending === "generate"
+                    ? t("models.test.verifying")
+                    : t("models.test.testing")}
+                </span>
               </div>
             )}
 
@@ -184,7 +205,7 @@ export function TestModelDialog({
             {t("common.cancel")}
           </Button>
           {result && (
-            <Button variant="outline" onClick={handleTest}>
+            <Button variant="outline" onClick={() => handleTest()}>
               {t("models.test.testAgain")}
             </Button>
           )}

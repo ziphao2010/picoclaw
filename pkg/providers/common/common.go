@@ -39,7 +39,8 @@ type (
 )
 
 const (
-	DefaultRequestTimeout = 120 * time.Second
+	DefaultRequestTimeout           = 120 * time.Second
+	DefaultStreamingReadIdleTimeout = 5 * time.Minute
 
 	// DefaultDialTimeout bounds the TCP connection phase so an unreachable LLM
 	// endpoint fails in seconds instead of waiting for the overall request timeout.
@@ -48,6 +49,41 @@ const (
 	defaultDialKeepAlive = 30 * time.Second
 	dialTimeoutEnv       = "PICOCLAW_LLM_DIAL_TIMEOUT"
 )
+
+// WithStreamingReadIdleTimeout closes the body if a single read stalls.
+// Active streams may run for longer than the timeout.
+func WithStreamingReadIdleTimeout(body io.ReadCloser, timeout time.Duration) io.ReadCloser {
+	if body == nil || timeout <= 0 {
+		return body
+	}
+	return &streamingReadIdleTimeoutBody{
+		body:    body,
+		timeout: timeout,
+	}
+}
+
+type streamingReadIdleTimeoutBody struct {
+	body    io.ReadCloser
+	timeout time.Duration
+}
+
+func (b *streamingReadIdleTimeoutBody) Read(p []byte) (int, error) {
+	timedOut := make(chan struct{})
+	timer := time.AfterFunc(b.timeout, func() {
+		close(timedOut)
+		_ = b.body.Close()
+	})
+	n, err := b.body.Read(p)
+	if !timer.Stop() {
+		<-timedOut
+		return n, fmt.Errorf("stream idle timeout after %s", b.timeout)
+	}
+	return n, err
+}
+
+func (b *streamingReadIdleTimeoutBody) Close() error {
+	return b.body.Close()
+}
 
 // NewHTTPClient creates an *http.Client with an optional proxy and the default timeout.
 func NewHTTPClient(proxy string) *http.Client {

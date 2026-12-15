@@ -16,6 +16,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/providers/azure"
 	"github.com/sipeed/picoclaw/pkg/providers/bedrock"
 	"github.com/sipeed/picoclaw/pkg/providers/common"
+	openairesponses "github.com/sipeed/picoclaw/pkg/providers/openai_responses"
 )
 
 // createClaudeAuthProvider creates a Claude provider using OAuth credentials from auth store.
@@ -135,6 +136,32 @@ func CreateProviderFromConfig(cfg *config.ModelConfig) (LLMProvider, string, err
 			cfg.SessionHeader,
 		)
 		provider.SetProviderName(protocol)
+		return finalizeProviderFromConfig(provider, modelID, cfg)
+
+	case "openai-responses":
+		if authMethod == "oauth" || authMethod == "token" {
+			return nil, "", fmt.Errorf("openai-responses uses API keys, use openai for Codex OAuth")
+		}
+		if modelID == "" {
+			return nil, "", fmt.Errorf("model is required for %s", protocol)
+		}
+		if cfg.APIKey() == "" && ResolveAPIBase(cfg) == getDefaultAPIBase(protocol) {
+			return nil, "", fmt.Errorf("api_key is required for %s at the default endpoint", protocol)
+		}
+		provider, err := openairesponses.NewProvider(openairesponses.Config{
+			APIKey:         cfg.APIKey(),
+			APIBase:        ResolveAPIBase(cfg),
+			Model:          modelID,
+			Proxy:          cfg.Proxy,
+			UserAgent:      userAgent,
+			RequestTimeout: cfg.RequestTimeout,
+			ExtraBody:      cfg.ExtraBody,
+			CustomHeaders:  cfg.CustomHeaders,
+			SessionHeader:  cfg.SessionHeader,
+		})
+		if err != nil {
+			return nil, "", err
+		}
 		return finalizeProviderFromConfig(provider, modelID, cfg)
 
 	case "azure":

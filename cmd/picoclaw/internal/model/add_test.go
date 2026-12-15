@@ -257,6 +257,37 @@ func TestRunAdd_UpsertsExistingAlias(t *testing.T) {
 	assert.Equal(t, "k2", updated.APIKeys[0].String())
 }
 
+func TestRunAdd_ResponsesAndSwitchBack(t *testing.T) {
+	initTest(t)
+	for _, tc := range []struct{ modelType, provider string }{
+		{"openai-responses", "openai-responses"},
+		{"openai-compatible", "openai"},
+		{"openai-responses", "openai-responses"},
+	} {
+		require.NoError(t, runAdd(addOptions{
+			apiBase: "https://example.invalid/v1", apiKey: "key", modelID: "vendor/model",
+			alias: "shared", modelType: tc.modelType, stdout: &bytes.Buffer{},
+		}))
+		cfg, err := config.LoadConfig(configPath)
+		require.NoError(t, err)
+		m := findModelByName(cfg, "shared")
+		require.NotNil(t, m)
+		assert.Equal(t, tc.provider, m.Provider)
+		assert.Equal(t, "vendor/model", m.Model)
+		assert.Empty(t, m.AuthMethod)
+		assert.Nil(t, m.ExtraBody)
+		assert.Empty(t, m.MaxTokensField)
+		assert.Empty(t, m.ToolSchemaTransform)
+
+		// Simulate provider-specific settings left by the previous model.
+		m.AuthMethod = "oauth"
+		m.ExtraBody = map[string]any{"custom_field": true}
+		m.MaxTokensField = "max_completion_tokens"
+		m.ToolSchemaTransform = "simple"
+		require.NoError(t, config.SaveConfig(configPath, cfg))
+	}
+}
+
 func TestRunAdd_RejectsUnsupportedType(t *testing.T) {
 	initTest(t)
 

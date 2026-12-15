@@ -409,6 +409,9 @@
       "responseTime": "Doba odezvy: {{ms}} ms",
       "failed": "Připojení selhalo",
       "status": "Stav: {{status}}",
+      "verifyGeneration": "Ověřit generování",
+      "verifyGenerationHint": "Odešle jeden krátký dotaz. Může vám být účtován malý poplatek.",
+      "verifying": "Ověřuji generování...",
       "testFailed": "Test selhal",
       "testAgain": "Testovat znovu"
     },

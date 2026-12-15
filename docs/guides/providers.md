@@ -16,6 +16,7 @@
 | `openrouter` | LLM (recommended, access to all models) | [openrouter.ai](https://openrouter.ai)                       |
 | `anthropic`  | LLM (Claude direct)                     | [console.anthropic.com](https://console.anthropic.com)       |
 | `openai`     | LLM (GPT direct)                        | [platform.openai.com](https://platform.openai.com)           |
+| `openai-responses` | LLM (OpenAI Responses API)       | [platform.openai.com](https://platform.openai.com)           |
 | `venice`     | LLM (Venice AI direct)                  | [venice.ai](https://venice.ai)                               |
 | `nearai`     | LLM (NEAR AI Cloud TEE inference)       | [near.ai](https://near.ai)                                   |
 | `deepseek`   | LLM (DeepSeek direct)                   | [platform.deepseek.com](https://platform.deepseek.com)       |
@@ -50,6 +51,7 @@ This design also enables **multi-agent support** with flexible provider selectio
 | Vendor              | `provider` Value  | Default API Base                                    | Protocol  | API Key                                                          |
 | ------------------- | ----------------- |-----------------------------------------------------| --------- | ---------------------------------------------------------------- |
 | **OpenAI**          | `openai`          | `https://api.openai.com/v1`                         | OpenAI    | [Get Key](https://platform.openai.com)                           |
+| **OpenAI Responses**| `openai-responses`| `https://api.openai.com/v1`                         | Responses | [Get Key](https://platform.openai.com)                           |
 | **Venice AI**       | `venice`          | `https://api.venice.ai/api/v1`                      | OpenAI    | [Get Key](https://venice.ai)                                     |
 | **NEAR AI Cloud**   | `nearai`          | `https://cloud-api.near.ai/v1`                      | OpenAI    | [Get Key](https://near.ai)                                       |
 | **Anthropic**       | `anthropic`       | `https://api.anthropic.com/v1`                      | Anthropic | [Get Key](https://console.anthropic.com)                         |
@@ -260,6 +262,39 @@ Notes that matter:
   "api_keys": ["sk-..."]
 }
 ```
+
+**OpenAI Responses API**
+
+`openai-responses` uses an API key to call `/responses`. The default `api_base` is `https://api.openai.com/v1`. Existing `openai` configurations with API keys still use `/chat/completions`.
+
+Add this entry to `model_list` in `config.json`. This Xingchi example requires permission to use the model from PicoClaw. A model listed by `GET /models` can still return `403 client_not_allowed` on `POST /responses`. Check third-party client access with your provider or use an endpoint that permits it.
+
+```json
+{
+  "model_name": "xingchi-astra",
+  "provider": "openai-responses",
+  "model": "gpt-6.3-astra",
+  "api_base": "https://api.xingchiapi.com/v1",
+  "enabled": true,
+  "streaming": {"enabled": true}
+}
+```
+
+You can also omit `provider` and use `"model": "openai-responses/gpt-6.3-astra"`.
+
+In `.security.yml` next to `config.json`, use the `model_name` value as the key and put your Xingchi API key in the `api_keys` array.
+
+```yaml
+model_list:
+  xingchi-astra:
+    api_keys: ["YOUR_XINGCHI_API_KEY"]
+```
+
+The provider supports tool calls and streaming. Requests default to `store=false`. The example enables streaming for the model. To stream responses, also set `settings.streaming.enabled` to `true` on the active channel.
+
+In the model editor, **Test Connection** checks reachability. **Verify Generation** sends one short request that may incur a charge. When adding a model from the CLI, specify `--type openai-responses`.
+
+For tool calls, the gateway must accept `include: ["reasoning.encrypted_content"]`. PicoClaw replays encrypted reasoning with tool results in memory and omits it from saved history. With `thinking_level` set to `off`, PicoClaw omits `reasoning.effort`. The endpoint may still reason and bill for tokens at its default effort.
 
 **NEAR AI Cloud**
 
