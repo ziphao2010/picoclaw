@@ -933,11 +933,20 @@ func TestRuntime_RunColdPathOnce_FirstApplyFailureDoesNotCreateGhostProfile(t *t
 
 func TestRuntime_RunColdPathOnce_DraftSaveFailureRollsBackAppliedSkill(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("directory permission behavior differs on Windows")
+		t.Skip("symlink behavior differs on Windows")
 	}
 
 	root := t.TempDir()
 	paths := evolution.NewPaths(root, "")
+
+	// Point the draft index below a dangling symlink. LoadDrafts reports no
+	// drafts, while WriteFileAtomic cannot create the draft directory even when
+	// the tests run as root.
+	draftsLink := filepath.Join(t.TempDir(), "drafts")
+	if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), draftsLink); err != nil {
+		t.Fatalf("Symlink(drafts): %v", err)
+	}
+	paths.SkillDrafts = filepath.Join(draftsLink, "skill-drafts.json")
 	store := evolution.NewStore(paths)
 
 	rule := evolution.LearningRecord{
@@ -952,13 +961,6 @@ func TestRuntime_RunColdPathOnce_DraftSaveFailureRollsBackAppliedSkill(t *testin
 	if err := store.AppendLearningRecords([]evolution.LearningRecord{rule}); err != nil {
 		t.Fatalf("AppendLearningRecords: %v", err)
 	}
-
-	if err := os.Chmod(paths.RootDir, 0o555); err != nil {
-		t.Fatalf("Chmod(root read-only): %v", err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chmod(paths.RootDir, 0o755)
-	})
 
 	rt, err := evolution.NewRuntime(evolution.RuntimeOptions{
 		Config: config.EvolutionConfig{Enabled: true, Mode: "apply"},
