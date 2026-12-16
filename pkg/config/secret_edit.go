@@ -269,7 +269,7 @@ func UnsetSecretValue(configPath, keyPath string) error {
 	root := securityDocumentRoot(doc)
 	steps = applyChannelRootAlias(root, steps)
 
-	changed := false
+	var changed bool
 	if isModelAPIKeysPath(segments) {
 		changed, err = unsetModelSecret(root, steps, segments)
 		if err != nil {

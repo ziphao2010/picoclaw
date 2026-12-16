@@ -353,8 +353,8 @@ func SetValueInFile(configPath, keyPath string, value any) error {
 
 	var updated []byte
 	if hit, found := findJSONPath(root, segments); found {
-		if err := checkConfigValueKind(keyPath, hit.node, encoded); err != nil {
-			return err
+		if kindErr := checkConfigValueKind(keyPath, hit.node, encoded); kindErr != nil {
+			return kindErr
 		}
 		updated = make([]byte, 0, len(data)-int(hit.node.end-hit.node.start)+len(encoded))
 		updated = append(updated, data[:hit.node.start]...)
@@ -462,19 +462,19 @@ func validateConfigContent(configPath string, data []byte) (err error) {
 	defer updateResolver(filepath.Dir(configPath))
 
 	tmpConfig := filepath.Join(tmpDir, "config.json")
-	if err := os.WriteFile(tmpConfig, data, 0o600); err != nil {
-		return fmt.Errorf("校验失败：%w", err)
+	if writeErr := os.WriteFile(tmpConfig, data, 0o600); writeErr != nil {
+		return fmt.Errorf("校验失败：%w", writeErr)
 	}
 
 	secData, readErr := os.ReadFile(securityPath(configPath))
 	switch {
 	case readErr == nil:
-		if err := os.WriteFile(
+		if writeErr := os.WriteFile(
 			filepath.Join(tmpDir, SecurityConfigFile),
 			secData,
 			0o600,
-		); err != nil {
-			return fmt.Errorf("校验失败：%w", err)
+		); writeErr != nil {
+			return fmt.Errorf("校验失败：%w", writeErr)
 		}
 	case os.IsNotExist(readErr):
 		// No secrets configured; LoadConfig handles an absent .security.yml.

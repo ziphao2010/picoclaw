@@ -601,7 +601,11 @@ func (al *AgentLoop) askSideQuestion(
 	if err != nil {
 		endpoint := ""
 		if len(activeCandidates) > 0 {
-			if modelCfg, cfgErr := al.sideQuestionModelConfig(agent, selectedModelName, activeCandidates[0]); cfgErr == nil {
+			if modelCfg, cfgErr := al.sideQuestionModelConfig(
+				agent,
+				selectedModelName,
+				activeCandidates[0],
+			); cfgErr == nil {
 				endpoint = modelEndpointHostPort(modelCfg)
 			}
 		}

@@ -1292,7 +1292,12 @@ func TestRunTurn_SessionKeyRestoredAfterBeforeLLMHookReplacesOptions(t *testing.
 	}
 	got, ok := callOpts[providers.OptionSessionKey].(string)
 	if !ok || got != ts.sessionKey {
-		t.Fatalf("options[%q] = %v, want %q after hook replacement", providers.OptionSessionKey, callOpts[providers.OptionSessionKey], ts.sessionKey)
+		t.Fatalf(
+			"options[%q] = %v, want %q after hook replacement",
+			providers.OptionSessionKey,
+			callOpts[providers.OptionSessionKey],
+			ts.sessionKey,
+		)
 	}
 }
 

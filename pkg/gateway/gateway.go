@@ -932,8 +932,8 @@ func resumePromptPending(path string) bool {
 	defer f.Close()
 
 	// Only the tail matters; sessions are small, so read the last 8 KiB.
-	if info, err := f.Stat(); err == nil && info.Size() > 8192 {
-		if _, err := f.Seek(-8192, io.SeekEnd); err != nil {
+	if info, statErr := f.Stat(); statErr == nil && info.Size() > 8192 {
+		if _, seekErr := f.Seek(-8192, io.SeekEnd); seekErr != nil {
 			return false
 		}
 	}

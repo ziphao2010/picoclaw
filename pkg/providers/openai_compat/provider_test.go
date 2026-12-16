@@ -2253,7 +2253,7 @@ func TestProviderChat_SessionHeaderPerConversation(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
-		gotValues = append(gotValues, r.Header.Get("x-opencode-session"))
+		gotValues = append(gotValues, r.Header.Get("X-Opencode-Session"))
 		mu.Unlock()
 		writeChatCompletionResponse(t, w)
 	}))
@@ -2316,7 +2316,7 @@ func TestProviderChat_SessionHeaderNotSentWithoutConfig(t *testing.T) {
 	var got string
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get("x-opencode-session")
+		got = r.Header.Get("X-Opencode-Session")
 		writeChatCompletionResponse(t, w)
 	}))
 	defer server.Close()
@@ -2342,7 +2342,7 @@ func TestProviderChat_SessionHeaderWhitespaceDisablesHeader(t *testing.T) {
 	var got string
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get("x-opencode-session")
+		got = r.Header.Get("X-Opencode-Session")
 		writeChatCompletionResponse(t, w)
 	}))
 	defer server.Close()
@@ -2368,7 +2368,7 @@ func TestProviderChat_SessionHeaderWithoutSessionKeyUsesSystemValue(t *testing.T
 	var got string
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get("x-opencode-session")
+		got = r.Header.Get("X-Opencode-Session")
 		writeChatCompletionResponse(t, w)
 	}))
 	defer server.Close()
@@ -2394,7 +2394,7 @@ func TestProviderChat_SessionHeaderOverridesCustomHeader(t *testing.T) {
 	var got string
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get("x-opencode-session")
+		got = r.Header.Get("X-Opencode-Session")
 		writeChatCompletionResponse(t, w)
 	}))
 	defer server.Close()
@@ -2427,7 +2427,7 @@ func TestProviderChatStream_SessionHeaderInjected(t *testing.T) {
 	var got string
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get("x-opencode-session")
+		got = r.Header.Get("X-Opencode-Session")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n"))
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))

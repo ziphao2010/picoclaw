@@ -295,10 +295,25 @@ func TestConfigCommand_SetDangerousRequiresConfirmation(t *testing.T) {
 		path  string
 		value any
 	}{
-		{name: "model list", text: "/config set model_list[0].api_base https://api.example.com/v1", path: "model_list[0].api_base", value: "https://api.example.com/v1"},
+		{
+			name:  "model list",
+			text:  "/config set model_list[0].api_base https://api.example.com/v1",
+			path:  "model_list[0].api_base",
+			value: "https://api.example.com/v1",
+		},
 		{name: "gateway", text: "/config set gateway.port 9090", path: "gateway.port", value: json.Number("9090")},
-		{name: "secret", text: "/config set tools.web.brave.api_keys[0] sk-live-1", path: "tools.web.brave.api_keys[0]", value: "sk-live-1"},
-		{name: "workspace", text: "/config set agents.defaults.workspace /tmp/ws", path: "agents.defaults.workspace", value: "/tmp/ws"},
+		{
+			name:  "secret",
+			text:  "/config set tools.web.brave.api_keys[0] sk-live-1",
+			path:  "tools.web.brave.api_keys[0]",
+			value: "sk-live-1",
+		},
+		{
+			name:  "workspace",
+			text:  "/config set agents.defaults.workspace /tmp/ws",
+			path:  "agents.defaults.workspace",
+			value: "/tmp/ws",
+		},
 	}
 
 	for _, tc := range cases {

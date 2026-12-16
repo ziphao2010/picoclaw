@@ -109,7 +109,7 @@ func TestPersistSwitchedModel_DoesNotRollbackExternalEdits(t *testing.T) {
 		t.Fatalf("ReadFile(config.json) error = %v", err)
 	}
 	var root map[string]any
-	if err := json.Unmarshal(original, &root); err != nil {
+	if err = json.Unmarshal(original, &root); err != nil {
 		t.Fatalf("json.Unmarshal(config.json) error = %v", err)
 	}
 
@@ -133,13 +133,13 @@ func TestPersistSwitchedModel_DoesNotRollbackExternalEdits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("json.MarshalIndent(config.json) error = %v", err)
 	}
-	if err := os.WriteFile(path, external, 0o600); err != nil {
+	if err = os.WriteFile(path, external, 0o600); err != nil {
 		t.Fatalf("WriteFile(config.json) error = %v", err)
 	}
 
 	securityPath := filepath.Join(filepath.Dir(path), config.SecurityConfigFile)
 	externalSecurity := []byte("# written by another process\ncustom_marker: keep-me\n")
-	if err := os.WriteFile(securityPath, externalSecurity, 0o600); err != nil {
+	if err = os.WriteFile(securityPath, externalSecurity, 0o600); err != nil {
 		t.Fatalf("WriteFile(.security.yml) error = %v", err)
 	}
 

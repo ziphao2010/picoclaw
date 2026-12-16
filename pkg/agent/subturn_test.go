@@ -2368,7 +2368,12 @@ func TestSubTurn_LLMOptionsReuseParentConversationKey(t *testing.T) {
 			t.Fatalf("call %d options[%q] = %q, want the parent conversation key", i, providers.OptionSessionKey, got)
 		}
 		if got == childID {
-			t.Fatalf("call %d options[%q] = child ID %q, want the parent conversation key", i, providers.OptionSessionKey, childID)
+			t.Fatalf(
+				"call %d options[%q] = child ID %q, want the parent conversation key",
+				i,
+				providers.OptionSessionKey,
+				childID,
+			)
 		}
 	}
 }

@@ -63,6 +63,8 @@ linters:
     - usetesting
   settings:
     gomoddirectives:
+      # third_party/ holds locally forked dependencies (for example botgo-fork2).
+      replace-local: true
       replace-allow-list:
         - github.com/bwmarrin/discordgo
     errcheck:

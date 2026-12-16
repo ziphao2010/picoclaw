@@ -270,7 +270,7 @@ func TestSingleLineErrorSummary(t *testing.T) {
 		t.Fatalf("singleLineErrorSummary() = %q, want %q", got, want)
 	}
 
-	if got := singleLineErrorSummary(nil); got != "" {
+	if got = singleLineErrorSummary(nil); got != "" {
 		t.Fatalf("singleLineErrorSummary(nil) = %q, want empty", got)
 	}
 

@@ -448,7 +448,10 @@ func TestConfiguredStreamingPreChunkConnectivityFailureSkipsChatFallback(t *test
 		t.Fatalf("ChatStream calls = %d, want 2 (initial + one connectivity retry)", provider.streamCalls)
 	}
 	if provider.chatCalls != 0 {
-		t.Fatalf("Chat calls = %d, want 0 because connectivity failures skip the stream->chat fallback", provider.chatCalls)
+		t.Fatalf(
+			"Chat calls = %d, want 0 because connectivity failures skip the stream->chat fallback",
+			provider.chatCalls,
+		)
 	}
 }
 

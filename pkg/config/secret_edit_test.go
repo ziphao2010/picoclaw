@@ -428,7 +428,7 @@ func TestSecretSetModelAPIKey(t *testing.T) {
 	}
 
 	firstSecurity := readSecretEditTestFile(t, securityFile)
-	if err := SetSecretValue(configPath, "model_list[0].api_keys", "sk-second"); err != nil {
+	if err = SetSecretValue(configPath, "model_list[0].api_keys", "sk-second"); err != nil {
 		t.Fatalf("second SetSecretValue() error = %v", err)
 	}
 	backup := readSecretEditTestFile(t, securityFile+".bak")
@@ -608,7 +608,11 @@ func TestSecretUnsetValue(t *testing.T) {
 		}
 
 		root := decodeSecretEditTestYAML(t, securityFile)
-		settings := secretEditTestChild(t, secretEditTestChild(t, secretEditTestChild(t, root, "channel_list"), "qq"), "settings")
+		settings := secretEditTestChild(
+			t,
+			secretEditTestChild(t, secretEditTestChild(t, root, "channel_list"), "qq"),
+			"settings",
+		)
 		if _, ok := settings["app_secret"]; ok {
 			t.Fatalf("app_secret should be removed: %#v", settings)
 		}
