@@ -9,6 +9,7 @@ WORKDIR /src
 
 # Cache dependencies
 COPY go.mod go.sum ./
+COPY third_party/botgo-fork2/go.mod third_party/botgo-fork2/go.sum ./third_party/botgo-fork2/
 RUN go mod download
 
 # Copy source and build

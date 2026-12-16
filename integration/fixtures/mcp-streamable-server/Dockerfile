@@ -3,6 +3,7 @@ FROM golang:1.25-bookworm AS build
 WORKDIR /src
 
 COPY go.mod go.sum ./
+COPY third_party/botgo-fork2/go.mod third_party/botgo-fork2/go.sum ./third_party/botgo-fork2/
 RUN go mod download
 
 COPY . .
